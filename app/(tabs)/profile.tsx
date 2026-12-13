@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { NelearnLogo } from '@/components/NelearnLogo';
 import { useApp } from '@/context/AppContext';
 import { getLocalCourses } from '@/lib/db';
 import { deleteAllDownloads, deleteCourseDownloads } from '@/lib/downloader';
@@ -128,7 +129,10 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Text style={[styles.title, dirStyle]}>{t('profileTitle')}</Text>
+        <View style={styles.headerRow}>
+          <Text style={[styles.title, dirStyle]}>{t('profileTitle')}</Text>
+          <NelearnLogo size="sm" />
+        </View>
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
@@ -284,12 +288,19 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.primary },
   header: {
     backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 3,
+    paddingHorizontal: Spacing.md,
+    height: 50,
+    justifyContent: 'center',
+    borderBottomWidth: 2.5,
     borderBottomColor: Colors.gold,
   },
-  title: { fontSize: 21, fontFamily: Fonts.extraBold, color: '#fff' },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  title: { flex: 1, fontSize: 17, fontFamily: Fonts.extraBold, color: '#fff', includeFontPadding: false },
   body: { padding: Spacing.md, gap: Spacing.md, backgroundColor: Colors.bg, flexGrow: 1, paddingBottom: 40 },
   card: {
     backgroundColor: Colors.card,

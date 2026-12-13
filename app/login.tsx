@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
+import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NelearnLogo } from '@/components/NelearnLogo';
 import { useApp } from '@/context/AppContext';
@@ -100,23 +101,24 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <StatusBar style="dark" />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {/* Top language switcher */}
           <View style={styles.topBar}>
             <Pressable style={styles.langPill} onPress={toggleLang}>
-              <Ionicons name="globe-outline" size={16} color="#fff" />
+              <Ionicons name="globe-outline" size={16} color={Colors.text} />
               <Text style={styles.langText}>{t('switchLangLabel')}</Text>
             </Pressable>
           </View>
 
-          {/* Brand Header (Original Al-Neelain Shield Crest + NELEARN) */}
+          {/* Brand Header (Custom NELEARN Crest + Wordmark) */}
           <View style={styles.brandBox}>
-            <NelearnLogo size="lg" subtitle={t('appSubtitle')} />
+            <NelearnLogo size="lg" variant="light" subtitle={t('appSubtitle')} />
           </View>
 
-          {/* Form Card */}
-          <View style={styles.card}>
+          {/* Form */}
+          <View style={styles.form}>
             <Text style={[styles.cardTitle, dirStyle]}>{t('loginTitle')}</Text>
 
             <Text style={[styles.label, dirStyle]}>{t('studentIdLabel')}</Text>
@@ -205,7 +207,7 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.primary },
+  safe: { flex: 1, backgroundColor: Colors.bg },
   scroll: { flexGrow: 1, padding: Spacing.lg, justifyContent: 'center' },
   topBar: { position: 'absolute', top: Spacing.md, left: Spacing.lg, right: Spacing.lg, flexDirection: 'row', justifyContent: 'flex-end' },
   langPill: {
@@ -215,18 +217,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-  },
-  langText: { color: '#fff', fontSize: 13, fontFamily: Fonts.semiBold },
-  brandBox: { alignItems: 'center', marginBottom: Spacing.xl, marginTop: Spacing.xl },
-  card: {
     backgroundColor: Colors.card,
-    borderRadius: Radius.lg,
-    padding: Spacing.lg,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 14,
-    elevation: 4,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  langText: { color: Colors.text, fontSize: 13, fontFamily: Fonts.semiBold },
+  brandBox: { alignItems: 'center', marginBottom: Spacing.xl, marginTop: Spacing.xl },
+  form: {
+    paddingHorizontal: 4,
   },
   cardTitle: { fontSize: 21, fontFamily: Fonts.bold, color: Colors.text, marginBottom: Spacing.md },
   label: { fontSize: 13, fontFamily: Fonts.semiBold, color: Colors.textSecondary, marginBottom: 6, marginTop: Spacing.sm },
@@ -239,7 +237,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     paddingHorizontal: 12,
     height: 48,
-    backgroundColor: '#FAFDFE',
+    backgroundColor: Colors.card,
   },
   input: { flex: 1, fontSize: 15, fontFamily: Fonts.regular, color: Colors.text },
   kbToggle: {

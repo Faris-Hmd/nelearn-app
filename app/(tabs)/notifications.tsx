@@ -10,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { NelearnLogo } from '@/components/NelearnLogo';
 import { useApp } from '@/context/AppContext';
 import { getLocalNotifications, markLocalNotificationRead } from '@/lib/db';
 import { supabase } from '@/lib/supabase';
@@ -47,7 +48,10 @@ export default function NotificationsScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Text style={[styles.title, dirStyle]}>{t('notificationsTitle')}</Text>
+        <View style={styles.headerRow}>
+          <Text style={[styles.title, dirStyle]}>{t('notificationsTitle')}</Text>
+          <NelearnLogo size="sm" />
+        </View>
       </View>
 
       <FlatList
@@ -97,12 +101,19 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.primary },
   header: {
     backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 3,
+    paddingHorizontal: Spacing.md,
+    height: 50,
+    justifyContent: 'center',
+    borderBottomWidth: 2.5,
     borderBottomColor: Colors.gold,
   },
-  title: { fontSize: 21, fontFamily: Fonts.extraBold, color: '#fff' },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  title: { flex: 1, fontSize: 17, fontFamily: Fonts.extraBold, color: '#fff', includeFontPadding: false },
   list: { padding: Spacing.md, gap: Spacing.sm, backgroundColor: Colors.bg, flexGrow: 1 },
   emptyBox: { alignItems: 'center', paddingTop: 80, gap: 12 },
   emptyText: { color: Colors.textSecondary, fontSize: 15, fontFamily: Fonts.regular },

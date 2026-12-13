@@ -20,10 +20,10 @@ export function SplashOverlay({ ready }: SplashOverlayProps) {
     const timer = setTimeout(() => {
       Animated.timing(opacity, {
         toValue: 0,
-        duration: 280,
+        duration: 400,
         useNativeDriver: true,
       }).start(() => setVisible(false));
-    }, 350);
+    }, 1400);
     return () => clearTimeout(timer);
   }, [ready, opacity]);
 
@@ -33,7 +33,7 @@ export function SplashOverlay({ ready }: SplashOverlayProps) {
     <Animated.View style={[styles.container, { opacity }]} pointerEvents="none">
       <View style={styles.center}>
         <Image
-          source={require('@/assets/images/neelain-crest.png')}
+          source={require('@/assets/images/nelearn-book.png')}
           style={styles.crest}
           resizeMode="contain"
         />
@@ -61,26 +61,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   crest: {
-    width: 120,
-    height: 138,
-    marginBottom: 16,
+    width: 170,
+    height: 146,
+    marginBottom: 20,
   },
   appName: {
-    fontSize: 26,
+    fontSize: 34,
     fontFamily: Fonts.extraBold,
     color: '#FFFFFF',
-    letterSpacing: 3,
+    letterSpacing: 3.5,
   },
   version: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: Fonts.semiBold,
     color: Colors.goldLight,
-    marginTop: 4,
+    marginTop: 6,
   },
   author: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: Fonts.regular,
-    color: 'rgba(255,255,255,0.62)',
-    marginTop: 2,
+    color: 'rgba(255,255,255,0.68)',
+    marginTop: 3,
   },
 });

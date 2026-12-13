@@ -1,18 +1,36 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { Colors, Fonts } from '@/lib/theme';
 
-const crestSource = require('@/assets/images/neelain-crest.png');
+const crestSource = require('@/assets/images/nelearn-book.png');
+const logoMeasureCache: Record<'lg' | 'sm', { ar: number; en: number }> = {
+  lg: { ar: 0, en: 0 },
+  sm: { ar: 0, en: 0 },
+};
 
 interface NelearnLogoProps {
   size?: 'lg' | 'sm';
   subtitle?: string;
+  variant?: 'dark' | 'light';
 }
 
-export function NelearnLogo({ size = 'lg', subtitle }: NelearnLogoProps) {
+export const NelearnLogo = React.memo(function NelearnLogo({
+  size = 'lg',
+  subtitle,
+  variant = 'dark',
+}: NelearnLogoProps) {
   const isLarge = size === 'lg';
-  const imgW = isLarge ? 56 : 24;
-  const imgH = isLarge ? 68 : 29;
+  const isLight = variant === 'light';
+  const imgW = isLarge ? 52 : 26;
+  const imgH = isLarge ? 45 : 22;
+
+  const cached = logoMeasureCache[size];
+  const [arWidth, setArWidth] = useState(cached.ar);
+  const [enBaseWidth, setEnBaseWidth] = useState(cached.en);
+  const computedSpacing =
+    arWidth > 0 && enBaseWidth > 0
+      ? Math.max(0, (arWidth - enBaseWidth) / 6)
+      : 0;
 
   return (
     <View style={styles.wrap}>
@@ -23,33 +41,88 @@ export function NelearnLogo({ size = 'lg', subtitle }: NelearnLogoProps) {
           resizeMode="contain"
         />
         <View style={styles.textCol}>
-          <Text style={[styles.wordmark, isLarge ? styles.wordmarkLg : styles.wordmarkSm]}>
+          {/* Hidden unspaced reference so Fast Refresh / size changes always re-measure */}
+          <Text
+            pointerEvents="none"
+            onLayout={(e) => {
+              const w = e.nativeEvent.layout.width;
+              if (w > 0 && Math.abs(w - enBaseWidth) > 0.5) {
+                logoMeasureCache[size].en = w;
+                setEnBaseWidth(w);
+              }
+            }}
+            style={[
+              styles.wordmark,
+              isLarge ? styles.wordmarkLg : styles.wordmarkSm,
+              styles.measureHidden,
+            ]}
+          >
             NELEARN
           </Text>
-          {isLarge && <Text style={styles.arTag}>نيليرن · جامعة النيلين</Text>}
+          <Text
+            style={[
+              styles.wordmark,
+              isLarge ? styles.wordmarkLg : styles.wordmarkSm,
+              { letterSpacing: computedSpacing },
+              isLight && { color: Colors.text },
+            ]}
+          >
+            NELEARN
+          </Text>
+          <Text
+            onLayout={(e) => {
+              const w = e.nativeEvent.layout.width;
+              if (w > 0 && Math.abs(w - arWidth) > 0.5) {
+                logoMeasureCache[size].ar = w;
+                setArWidth(w);
+              }
+            }}
+            style={[
+              styles.arTag,
+              !isLarge && styles.arTagSm,
+              isLight && { color: Colors.brand },
+            ]}
+          >
+            نيـــــلـــــيرن
+          </Text>
         </View>
       </View>
-      {!!subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+      {!!subtitle && (
+        <Text style={[styles.subtitle, isLight && { color: Colors.textSecondary }]}>
+          {subtitle}
+        </Text>
+      )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, direction: 'ltr' },
-  textCol: { justifyContent: 'center' },
+  textCol: { justifyContent: 'center', alignItems: 'center' },
   wordmark: {
     color: '#FFFFFF',
     fontFamily: Fonts.extraBold,
-    letterSpacing: 1.8,
+    letterSpacing: 0,
   },
-  wordmarkLg: { fontSize: 30, lineHeight: 36 },
-  wordmarkSm: { fontSize: 16, lineHeight: 20 },
+  measureHidden: {
+    position: 'absolute',
+    opacity: 0,
+    zIndex: -1,
+  },
+  wordmarkLg: { fontSize: 14.5, lineHeight: 19 },
+  wordmarkSm: { fontSize: 9.5, lineHeight: 13 },
   arTag: {
     color: Colors.goldLight,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 18,
     fontFamily: Fonts.bold,
     marginTop: 1,
+  },
+  arTagSm: {
+    fontSize: 9.5,
+    lineHeight: 12,
+    marginTop: 0,
   },
   subtitle: {
     fontSize: 13,

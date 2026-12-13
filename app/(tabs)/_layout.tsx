@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Dimensions, Easing, StyleSheet, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,30 +21,58 @@ function TabBarIcon({
     <View style={styles.iconWrap}>
       {focused && <View style={styles.activeIndicator} />}
       <View style={[styles.iconPill, focused && styles.iconPillActive]}>
-        <Ionicons name={name} size={size - 4} color={color} />
+        <Ionicons name={name} size={size - 5} color={color} />
       </View>
     </View>
   );
 }
 
+const SCREEN_W = Dimensions.get('window').width;
+
 export default function TabsLayout() {
-  const { t, unreadCount } = useApp();
+  const { t, unreadCount, isRTL } = useApp();
   const insets = useSafeAreaInsets();
 
   return (
     <Tabs
+      detachInactiveScreens={false}
       screenOptions={{
         headerShown: false,
+        lazy: false,
+        freezeOnBlur: false,
+        sceneStyleInterpolator: ({ current }) => ({
+          sceneStyle: {
+            transform: [
+              {
+                translateX: current.progress.interpolate({
+                  inputRange: [-1, 0, 1],
+                  outputRange: isRTL ? [SCREEN_W, 0, -SCREEN_W] : [-SCREEN_W, 0, SCREEN_W],
+                }),
+              },
+            ],
+          },
+        }),
+        transitionSpec: {
+          animation: 'timing',
+          config: { duration: 220, easing: Easing.out(Easing.cubic) },
+        },
         tabBarActiveTintColor: Colors.brand,
         tabBarInactiveTintColor: Colors.textSecondary,
         tabBarStyle: {
           backgroundColor: Colors.card,
           borderTopColor: Colors.border,
-          height: 52 + insets.bottom,
-          paddingBottom: Math.max(4, insets.bottom),
+          height: 60 + insets.bottom,
+          paddingBottom: Math.max(8, insets.bottom),
           paddingTop: 4,
         },
-        tabBarLabelStyle: { fontSize: 11, fontFamily: Fonts.bold, marginTop: 1 },
+        tabBarItemStyle: { paddingVertical: 0 },
+        tabBarLabelStyle: {
+          fontSize: 9.5,
+          fontFamily: Fonts.bold,
+          lineHeight: 13,
+          marginTop: 1,
+          includeFontPadding: false,
+        },
       }}
     >
       <Tabs.Screen
@@ -100,19 +128,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     width: 48,
-    height: 24,
+    height: 22,
   },
   activeIndicator: {
     position: 'absolute',
-    top: -5,
+    top: -4,
     width: 24,
     height: 2.5,
     borderRadius: Radius.full,
     backgroundColor: Colors.brand,
   },
   iconPill: {
-    width: 42,
-    height: 24,
+    width: 40,
+    height: 22,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
