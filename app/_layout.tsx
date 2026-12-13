@@ -1,56 +1,68 @@
-import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import React, { useEffect } from 'react';
+import { View } from 'react-native';
+import {
+  Cairo_400Regular,
+  Cairo_600SemiBold,
+  Cairo_700Bold,
+  Cairo_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/cairo';
+import { Stack, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import 'react-native-reanimated';
+import { StatusBar } from 'expo-status-bar';
+import { SplashOverlay } from '@/components/SplashOverlay';
+import { AppProvider, useApp } from '@/context/AppContext';
+import { Colors } from '@/lib/theme';
 
-import { useColorScheme } from '@/components/useColorScheme';
+function RootNavigator() {
+  const { ready, session, isRTL } = useApp();
+  const segments = useSegments();
+  const router = useRouter();
+  const navState = useRootNavigationState();
 
-export {
-  // Catch any errors thrown by the Layout component.
-  ErrorBoundary,
-} from 'expo-router';
-
-export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
-  anchor: '(tabs)',
-};
-
-// Prevent the splash screen from auto-hiding before asset loading is complete.
-SplashScreen.preventAutoHideAsync();
-
-export default function RootLayout() {
-  const [loaded, error] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
+  const [fontsLoaded] = useFonts({
+    Cairo_400Regular,
+    Cairo_600SemiBold,
+    Cairo_700Bold,
+    Cairo_800ExtraBold,
   });
 
-  // Expo Router uses Error Boundaries to catch errors in the navigation tree.
-  useEffect(() => {
-    if (error) throw error;
-  }, [error]);
+  const appReady = ready && fontsLoaded;
 
   useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
+    if (appReady) {
+      SplashScreen.hideAsync().catch(() => {});
     }
-  }, [loaded]);
+  }, [appReady]);
 
-  if (!loaded) {
-    return null;
-  }
-
-  return <RootLayoutNav />;
-}
-
-function RootLayoutNav() {
-  const colorScheme = useColorScheme();
+  useEffect(() => {
+    if (!appReady || !navState?.key) return;
+    const inLogin = segments[0] === 'login';
+    if (!session && !inLogin) {
+      router.replace('/login');
+    } else if (session && inLogin) {
+      router.replace('/(tabs)');
+    }
+  }, [appReady, navState?.key, session, segments, router]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+    <View style={{ flex: 1, backgroundColor: Colors.bg, direction: isRTL ? 'rtl' : 'ltr' }}>
+      <StatusBar style="light" />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.bg } }}>
+        <Stack.Screen name="login" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="course/[id]" />
+        <Stack.Screen name="material/[id]" />
       </Stack>
-    </ThemeProvider>
+      <SplashOverlay ready={appReady} />
+    </View>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <AppProvider>
+      <RootNavigator />
+    </AppProvider>
   );
 }
