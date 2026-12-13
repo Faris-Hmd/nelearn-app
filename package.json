@@ -41,7 +41,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
+     "start": "expo start",
     "android": "expo run:android",
     "android:dev": "cd android && ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --max-workers=4",
     "android:install-dev": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk",
