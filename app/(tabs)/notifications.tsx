@@ -45,6 +45,13 @@ export default function NotificationsScreen() {
       }
       bumpCatalog();
     }
+    if (
+      (n.type === 'new_homework' || n.type === 'homework_graded' || n.type === 'homework_reminder') &&
+      n.ref_id
+    ) {
+      router.push(`/homework/${n.ref_id}` as any);
+      return;
+    }
     if (n.course_id) {
       router.push(`/course/${n.course_id}` as any);
     }
@@ -87,7 +94,15 @@ export default function NotificationsScreen() {
             <View style={styles.row}>
               <View style={[styles.iconBox, !item.is_read && { backgroundColor: Colors.brand }]}>
                 <Ionicons
-                  name="sparkles-outline"
+                  name={
+                    item.type === 'new_homework'
+                      ? 'clipboard-outline'
+                      : item.type === 'homework_graded'
+                        ? 'checkmark-done-circle-outline'
+                        : item.type === 'homework_reminder'
+                          ? 'alarm-outline'
+                          : 'sparkles-outline'
+                  }
                   size={18}
                   color={!item.is_read ? '#fff' : Colors.brand}
                 />

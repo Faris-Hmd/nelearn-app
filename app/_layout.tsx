@@ -12,6 +12,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SplashOverlay } from '@/components/SplashOverlay';
 import { AppProvider, useApp } from '@/context/AppContext';
+import { setupNotificationListeners } from '@/lib/notifications';
 import { Colors } from '@/lib/theme';
 
 function RootNavigator() {
@@ -36,6 +37,13 @@ function RootNavigator() {
   }, [appReady]);
 
   useEffect(() => {
+    if (!appReady || !navState?.key || !session) return;
+    return setupNotificationListeners((homeworkId) => {
+      router.push(`/homework/${homeworkId}` as any);
+    });
+  }, [appReady, navState?.key, session, router]);
+
+  useEffect(() => {
     if (!appReady || !navState?.key) return;
     const inLogin = segments[0] === 'login';
     if (!session && !inLogin) {
@@ -53,6 +61,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="course/[id]" />
         <Stack.Screen name="material/[id]" />
+        <Stack.Screen name="homework/[id]" />
       </Stack>
       <SplashOverlay ready={appReady} />
     </View>

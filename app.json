@@ -9,7 +9,15 @@
     "userInterfaceStyle": "light",
     "extra": {
       "supportsRTL": true,
-      "forcesRTL": true
+      "forcesRTL": true,
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "e65a7e50-592c-4e45-b68f-d54a060fa1c3"
+      }
     },
     "ios": {
       "supportsTablet": true,
@@ -18,8 +26,16 @@
     "android": {
       "package": "app.nelearn.student",
       "versionCode": 1,
+      "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -41,10 +57,13 @@
           "backgroundColor": "#1B1B1B"
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-notifications",
+      "expo-document-picker"
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "owner": "faris_hamad"
   }
 }

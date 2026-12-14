@@ -33,6 +33,9 @@ yarn-error.*
 # local env files
 .env
 .env*.local
+fcm-service-account.json
+credentials.json
+google-services.json
 
 # typescript
 *.tsbuildinfo
