@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import {
   clearAllUserData,
   getLocalProfile,
+  getPendingHomeworkCount,
   getSetting,
   getUnreadNotificationCount,
   setSetting,
@@ -27,6 +28,7 @@ interface AppContextValue {
   syncing: boolean;
   catalogVersion: number;
   unreadCount: number;
+  pendingHomeworkCount: number;
   latestRelease: AppRelease | null;
   lang: Lang;
   isRTL: boolean;
@@ -53,6 +55,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncing, setSyncing] = useState(false);
   const [catalogVersion, setCatalogVersion] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingHomeworkCount, setPendingHomeworkCount] = useState(0);
   const [latestRelease, setLatestRelease] = useState<AppRelease | null>(null);
   const [lang, setLang] = useState<Lang>('ar');
   const [wifiOnly, setWifiOnlyState] = useState(true);
@@ -63,6 +66,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const bumpCatalog = useCallback(() => {
     setCatalogVersion((v) => v + 1);
     getUnreadNotificationCount().then(setUnreadCount).catch(() => {});
+    getPendingHomeworkCount().then(setPendingHomeworkCount).catch(() => {});
   }, []);
 
   const syncNow = useCallback(
@@ -136,11 +140,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (savedWifi != null) setWifiOnlyState(savedWifi === 'true');
         if (cachedProfile) setProfile(cachedProfile);
         setIsOnline(Boolean(net.isConnected));
-        setSession(sessionRes?.data?.session ?? null);
+
+        if (sessionRes?.error) {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+          setSession(null);
+        } else {
+          setSession(sessionRes?.data?.session ?? null);
+        }
+
         getUnreadNotificationCount().then(setUnreadCount).catch(() => {});
+        getPendingHomeworkCount().then(setPendingHomeworkCount).catch(() => {});
         setReady(true);
 
-        if (sessionRes?.data?.session && net.isConnected) {
+        if (!sessionRes?.error && sessionRes?.data?.session && net.isConnected) {
           syncNow(!cachedProfile);
         }
       } catch {
@@ -263,6 +275,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncing,
         catalogVersion,
         unreadCount,
+        pendingHomeworkCount,
         latestRelease,
         lang,
         isRTL: lang === 'ar',

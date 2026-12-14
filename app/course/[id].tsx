@@ -18,6 +18,7 @@ import { useApp } from '@/context/AppContext';
 import {
   getLocalChapters,
   getLocalCourseById,
+  getLocalHomeworks,
   getLocalMaterialsForCourse,
 } from '@/lib/db';
 import { formatBytes, formatChapterTitle, formatMaterialTitle } from '@/lib/i18n';
@@ -58,6 +59,7 @@ export default function CourseDetailScreen() {
   const [bulkTargetIds, setBulkTargetIds] = useState<number[]>([]);
   const [busyChapterId, setBusyChapterId] = useState<number | null>(null);
   const [expandedChapters, setExpandedChapters] = useState<Record<number, boolean>>({});
+  const [hwCounts, setHwCounts] = useState<{ total: number; pending: number }>({ total: 0, pending: 0 });
 
   const dirStyle = { textAlign: 'left', writingDirection: isRTL ? 'rtl' : 'ltr' } as const;
 
@@ -67,10 +69,13 @@ export default function CourseDetailScreen() {
       getLocalCourseById(courseId),
       getLocalChapters(courseId),
       getLocalMaterialsForCourse(courseId),
-    ]).then(([c, chs, mats]) => {
+      getLocalHomeworks(courseId),
+    ]).then(([c, chs, mats, hws]) => {
       setCourse(c);
       setChapters(chs);
       setMaterials(mats);
+      const pending = hws.filter((h) => h.status === 'published' && !h.submission).length;
+      setHwCounts({ total: hws.length, pending });
       if (chs.length > 0) {
         setExpandedChapters((prev) =>
           Object.keys(prev).length > 0 ? prev : { [chs[0].id]: true },
@@ -235,6 +240,30 @@ export default function CourseDetailScreen() {
               },
             ]}
           />
+        )}
+
+        {hwCounts.total > 0 && (
+          <Pressable
+            style={styles.hwBanner}
+            onPress={() => router.push({ pathname: '/(tabs)/homework', params: { courseId: String(courseId) } } as any)}
+          >
+            <View style={styles.hwBannerIcon}>
+              <Ionicons name="clipboard-outline" size={20} color={Colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.hwBannerTitle, dirStyle]}>{t('hwCourseBanner')}</Text>
+              <Text style={[styles.hwBannerSub, dirStyle]}>
+                {hwCounts.pending > 0
+                  ? `${hwCounts.pending} ${t('hwPendingCountLabel')}`
+                  : t('hwAllDoneLabel')}
+              </Text>
+            </View>
+            <Ionicons
+              name={isRTL ? 'chevron-back' : 'chevron-forward'}
+              size={18}
+              color={Colors.brand}
+            />
+          </Pressable>
         )}
 
         {chapters.length === 0 ? (
@@ -419,6 +448,27 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
   },
   dlCoursePillText: { color: Colors.brand, fontFamily: Fonts.bold, fontSize: 12 },
+  hwBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.card,
+    borderRadius: Radius.md,
+    borderWidth: 1.5,
+    borderColor: Colors.gold,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  hwBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.primaryLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  hwBannerTitle: { fontSize: 14, fontFamily: Fonts.extraBold, color: Colors.text },
+  hwBannerSub: { fontSize: 12, fontFamily: Fonts.bold, color: Colors.brand },
   body: { padding: 12, gap: 10, backgroundColor: Colors.bg, flexGrow: 1, paddingBottom: 24 },
   emptyBox: { alignItems: 'center', paddingTop: 80, gap: 12 },
   emptyText: { color: Colors.textSecondary, fontSize: 15, fontFamily: Fonts.regular },

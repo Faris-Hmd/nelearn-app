@@ -30,7 +30,7 @@ function TabBarIcon({
 const SCREEN_W = Dimensions.get('window').width;
 
 export default function TabsLayout() {
-  const { t, unreadCount, isRTL } = useApp();
+  const { t, unreadCount, pendingHomeworkCount, isRTL } = useApp();
   const insets = useSafeAreaInsets();
 
   return (
@@ -85,6 +85,22 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <TabBarIcon
               name={focused ? 'book' : 'book-outline'}
+              focused={focused}
+              size={size}
+              color={typeof color === 'string' ? color : Colors.brand}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="homework"
+        options={{
+          title: t('tabHomework'),
+          tabBarBadge: pendingHomeworkCount > 0 ? pendingHomeworkCount : undefined,
+          tabBarBadgeStyle: { backgroundColor: Colors.brand, color: '#fff', fontSize: 11 },
+          tabBarIcon: ({ color, size, focused }) => (
+            <TabBarIcon
+              name={focused ? 'document-text' : 'document-text-outline'}
               focused={focused}
               size={size}
               color={typeof color === 'string' ? color : Colors.brand}

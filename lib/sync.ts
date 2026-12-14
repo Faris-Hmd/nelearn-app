@@ -2,16 +2,23 @@ import Constants from 'expo-constants';
 import { supabase } from './supabase';
 import {
   getDirtyProgress,
+  getSetting,
   markProgressClean,
   replaceCatalog,
+  replaceLocalHomeworksData,
   replaceLocalNotifications,
   replaceLocalSchedule,
   saveLocalProfile,
   saveLocalProgress,
 } from './db';
+import { syncHomeworkLocalReminders } from './notifications';
 import type {
   AppRelease,
   CalendarEventItem,
+  HomeworkGroupItem,
+  HomeworkGroupMemberInfo,
+  HomeworkItem,
+  HomeworkSubmissionItem,
   NotificationItem,
   StudentProfile,
   TimetableSlotItem,
@@ -233,6 +240,72 @@ export async function syncAllFromServer(): Promise<{
       slots: slotsData as TimetableSlotItem[],
       events: eventsData as CalendarEventItem[],
     });
+  }
+
+  // 5c. Pull homeworks, groups, members, and submissions (RLS scopes to student)
+  const [{ data: hwData }, { data: grpData }, { data: subData }] = await Promise.all([
+    supabase
+      .from('homeworks')
+      .select('id, course_id, title, title_ar, description, attachment_r2_key, attachment_filename, attachment_size_bytes, submission_mode, min_group_size, max_group_size, group_formation, allowed_extensions, max_size_mb, grading_mode, max_score, due_at, allow_late, status')
+      .order('due_at', { ascending: true }),
+    supabase
+      .from('homework_groups')
+      .select('id, homework_id, name, join_code, leader_student_id, is_locked'),
+    supabase
+      .from('homework_submissions')
+      .select('id, homework_id, student_id, group_id, r2_key, original_filename, mime_type, size_bytes, submitted_at, is_late, status, is_checked, score, feedback, graded_at, file_expires_at'),
+  ]);
+
+  if (hwData) {
+    const groupsList = (grpData ?? []) as HomeworkGroupItem[];
+    const membersAcc: Array<HomeworkGroupMemberInfo & { group_id: number; homework_id: number }> = [];
+
+    if (groupsList.length > 0) {
+      const { data: myMemRows } = await supabase
+        .from('homework_group_members')
+        .select('group_id, student_id, score_override, checked_override, feedback_override');
+
+      const ovByKey = new Map<string, any>();
+      for (const r of myMemRows ?? []) {
+        ovByKey.set(`${r.group_id}:${r.student_id}`, r);
+      }
+
+      for (const g of groupsList) {
+        const { data: infoRows } = await supabase.rpc('get_group_members_info', {
+          p_group_id: g.id,
+        });
+        for (const info of infoRows ?? []) {
+          const ov = ovByKey.get(`${g.id}:${info.student_id}`);
+          membersAcc.push({
+            group_id: g.id,
+            homework_id: g.homework_id,
+            student_id: info.student_id,
+            full_name: info.full_name,
+            role: info.role,
+            joined_at: info.joined_at,
+            score_override: ov?.score_override ?? null,
+            checked_override: ov?.checked_override ?? null,
+            feedback_override: ov?.feedback_override ?? null,
+          });
+        }
+      }
+    }
+
+    const hwList = hwData as HomeworkItem[];
+    const subList = (subData ?? []) as HomeworkSubmissionItem[];
+    await replaceLocalHomeworksData({
+      homeworks: hwList,
+      groups: groupsList,
+      members: membersAcc,
+      submissions: subList,
+    });
+
+    const savedLang = await getSetting('lang').catch(() => 'ar');
+    const subSet = new Set(subList.map((s) => s.homework_id));
+    await syncHomeworkLocalReminders(
+      hwList.map((h) => ({ homework: h, submitted: subSet.has(h.id) })),
+      savedLang === 'en' ? 'en' : 'ar',
+    );
   }
 
   // 6. Check latest APK release

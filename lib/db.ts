@@ -3,6 +3,10 @@ import type {
   CalendarEventItem,
   ChapterItem,
   CourseItem,
+  HomeworkGroupItem,
+  HomeworkGroupMemberInfo,
+  HomeworkItem,
+  HomeworkSubmissionItem,
   MaterialItem,
   NotificationItem,
   StudentProfile,
@@ -595,6 +599,7 @@ export async function getLocalCalendarEvents(): Promise<CalendarEventItem[]> {
 
 export async function clearAllUserData(): Promise<void> {
   const db = await getDb();
+  await ensureHomeworkTables(db);
   await db.execAsync(`
     DELETE FROM local_profile;
     DELETE FROM local_courses;
@@ -604,5 +609,358 @@ export async function clearAllUserData(): Promise<void> {
     DELETE FROM local_notifications;
     DELETE FROM local_timetable_slots;
     DELETE FROM local_calendar_events;
+    DELETE FROM local_homeworks;
+    DELETE FROM local_homework_groups;
+    DELETE FROM local_homework_group_members;
+    DELETE FROM local_homework_submissions;
   `);
+}
+
+let homeworkTablesReady = false;
+
+async function ensureHomeworkTables(db: SQLite.SQLiteDatabase): Promise<void> {
+  if (homeworkTablesReady) return;
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS local_homeworks (
+      id INTEGER PRIMARY KEY,
+      course_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      title_ar TEXT,
+      description TEXT,
+      attachment_r2_key TEXT,
+      attachment_filename TEXT,
+      attachment_size_bytes INTEGER,
+      submission_mode TEXT NOT NULL,
+      min_group_size INTEGER NOT NULL DEFAULT 2,
+      max_group_size INTEGER NOT NULL DEFAULT 5,
+      group_formation TEXT NOT NULL DEFAULT 'student_formed',
+      allowed_extensions TEXT NOT NULL DEFAULT '["pdf"]',
+      max_size_mb INTEGER NOT NULL DEFAULT 5,
+      grading_mode TEXT NOT NULL DEFAULT 'score',
+      max_score REAL,
+      due_at TEXT NOT NULL,
+      allow_late INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'published'
+    );
+
+    CREATE TABLE IF NOT EXISTS local_homework_groups (
+      id INTEGER PRIMARY KEY,
+      homework_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      join_code TEXT NOT NULL,
+      leader_student_id TEXT,
+      is_locked INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS local_homework_group_members (
+      group_id INTEGER NOT NULL,
+      homework_id INTEGER NOT NULL,
+      student_id TEXT NOT NULL,
+      full_name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      joined_at TEXT NOT NULL,
+      score_override REAL,
+      checked_override INTEGER,
+      feedback_override TEXT,
+      PRIMARY KEY (group_id, student_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS local_homework_submissions (
+      id INTEGER PRIMARY KEY,
+      homework_id INTEGER NOT NULL,
+      student_id TEXT NOT NULL,
+      group_id INTEGER,
+      r2_key TEXT NOT NULL,
+      original_filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      submitted_at TEXT NOT NULL,
+      is_late INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'submitted',
+      is_checked INTEGER,
+      score REAL,
+      feedback TEXT,
+      graded_at TEXT,
+      file_expires_at TEXT
+    );
+  `);
+  homeworkTablesReady = true;
+}
+
+export interface EnrichedHomeworkItem extends HomeworkItem {
+  course_code: string;
+  course_name: string;
+  course_name_ar: string | null;
+  group: HomeworkGroupItem | null;
+  submission: HomeworkSubmissionItem | null;
+  effective_score: number | null;
+  effective_checked: boolean | null;
+  effective_feedback: string | null;
+}
+
+export async function replaceLocalHomeworksData(params: {
+  homeworks: HomeworkItem[];
+  groups: HomeworkGroupItem[];
+  members: Array<HomeworkGroupMemberInfo & { group_id: number; homework_id: number }>;
+  submissions: HomeworkSubmissionItem[];
+}): Promise<void> {
+  const db = await getDb();
+  await ensureHomeworkTables(db);
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(`
+      DELETE FROM local_homeworks;
+      DELETE FROM local_homework_groups;
+      DELETE FROM local_homework_group_members;
+      DELETE FROM local_homework_submissions;
+    `);
+    for (const h of params.homeworks) {
+      await db.runAsync(
+        `INSERT INTO local_homeworks
+          (id, course_id, title, title_ar, description, attachment_r2_key, attachment_filename, attachment_size_bytes, submission_mode, min_group_size, max_group_size, group_formation, allowed_extensions, max_size_mb, grading_mode, max_score, due_at, allow_late, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          h.id,
+          h.course_id,
+          h.title,
+          h.title_ar,
+          h.description,
+          h.attachment_r2_key,
+          h.attachment_filename,
+          h.attachment_size_bytes,
+          h.submission_mode,
+          h.min_group_size,
+          h.max_group_size,
+          h.group_formation,
+          JSON.stringify(h.allowed_extensions ?? ['pdf']),
+          h.max_size_mb,
+          h.grading_mode,
+          h.max_score,
+          h.due_at,
+          h.allow_late ? 1 : 0,
+          h.status,
+        ],
+      );
+    }
+    for (const g of params.groups) {
+      await db.runAsync(
+        `INSERT INTO local_homework_groups (id, homework_id, name, join_code, leader_student_id, is_locked)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [g.id, g.homework_id, g.name, g.join_code, g.leader_student_id, g.is_locked ? 1 : 0],
+      );
+    }
+    for (const m of params.members) {
+      await db.runAsync(
+        `INSERT INTO local_homework_group_members
+          (group_id, homework_id, student_id, full_name, role, joined_at, score_override, checked_override, feedback_override)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          m.group_id,
+          m.homework_id,
+          m.student_id,
+          m.full_name,
+          m.role,
+          m.joined_at,
+          m.score_override ?? null,
+          m.checked_override == null ? null : m.checked_override ? 1 : 0,
+          m.feedback_override ?? null,
+        ],
+      );
+    }
+    for (const s of params.submissions) {
+      await db.runAsync(
+        `INSERT INTO local_homework_submissions
+          (id, homework_id, student_id, group_id, r2_key, original_filename, mime_type, size_bytes, submitted_at, is_late, status, is_checked, score, feedback, graded_at, file_expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          s.id,
+          s.homework_id,
+          s.student_id,
+          s.group_id,
+          s.r2_key,
+          s.original_filename,
+          s.mime_type,
+          s.size_bytes,
+          s.submitted_at,
+          s.is_late ? 1 : 0,
+          s.status,
+          s.is_checked == null ? null : s.is_checked ? 1 : 0,
+          s.score,
+          s.feedback,
+          s.graded_at,
+          s.file_expires_at,
+        ],
+      );
+    }
+  });
+}
+
+function mapHomeworkRow(
+  r: any,
+  groupsMap: Map<number, HomeworkGroupItem>,
+  subsMap: Map<number, HomeworkSubmissionItem>,
+  overridesMap: Map<number, { score_override: number | null; checked_override: boolean | null; feedback_override: string | null }>,
+): EnrichedHomeworkItem {
+  const group = groupsMap.get(r.id) ?? null;
+  const sub = subsMap.get(r.id) ?? null;
+  const ov = overridesMap.get(r.id);
+  const effScore = ov?.score_override != null ? ov.score_override : (sub?.score ?? null);
+  const effChecked = ov?.checked_override != null ? ov.checked_override : (sub?.is_checked ?? null);
+  const effFeedback = ov?.feedback_override ?? sub?.feedback ?? null;
+
+  return {
+    id: r.id,
+    course_id: r.course_id,
+    title: r.title,
+    title_ar: r.title_ar,
+    description: r.description,
+    attachment_r2_key: r.attachment_r2_key,
+    attachment_filename: r.attachment_filename,
+    attachment_size_bytes: r.attachment_size_bytes,
+    submission_mode: r.submission_mode,
+    min_group_size: r.min_group_size,
+    max_group_size: r.max_group_size,
+    group_formation: r.group_formation,
+    allowed_extensions: (() => {
+      try {
+        return JSON.parse(r.allowed_extensions);
+      } catch {
+        return ['pdf'];
+      }
+    })(),
+    max_size_mb: r.max_size_mb,
+    grading_mode: r.grading_mode,
+    max_score: r.max_score,
+    due_at: r.due_at,
+    allow_late: r.allow_late === 1,
+    status: r.status,
+    course_code: r.course_code ?? '',
+    course_name: r.course_name ?? '',
+    course_name_ar: r.course_name_ar ?? null,
+    group,
+    submission: sub,
+    effective_score: effScore,
+    effective_checked: effChecked,
+    effective_feedback: effFeedback,
+  };
+}
+
+export async function getLocalHomeworks(courseId?: number): Promise<EnrichedHomeworkItem[]> {
+  const db = await getDb();
+  await ensureHomeworkTables(db);
+  const profile = await getLocalProfile();
+  const myId = profile?.student_id ?? '';
+
+  const hwRows = await db.getAllAsync<any>(
+    `SELECT h.*, c.code AS course_code, c.name AS course_name, c.name_ar AS course_name_ar
+     FROM local_homeworks h
+     JOIN local_courses c ON c.id = h.course_id
+     ${courseId ? 'WHERE h.course_id = ?' : ''}
+     ORDER BY h.due_at ASC, h.id DESC`,
+    courseId ? [courseId] : [],
+  );
+
+  const grpRows = await db.getAllAsync<any>('SELECT * FROM local_homework_groups');
+  const subRows = await db.getAllAsync<any>('SELECT * FROM local_homework_submissions');
+  const ovRows = myId
+    ? await db.getAllAsync<any>(
+        'SELECT homework_id, score_override, checked_override, feedback_override FROM local_homework_group_members WHERE student_id = ?',
+        [myId],
+      )
+    : [];
+
+  const groupsMap = new Map<number, HomeworkGroupItem>();
+  for (const g of grpRows) {
+    groupsMap.set(g.homework_id, {
+      id: g.id,
+      homework_id: g.homework_id,
+      name: g.name,
+      join_code: g.join_code,
+      leader_student_id: g.leader_student_id,
+      is_locked: g.is_locked === 1,
+    });
+  }
+
+  const subsMap = new Map<number, HomeworkSubmissionItem>();
+  for (const s of subRows) {
+    subsMap.set(s.homework_id, {
+      ...s,
+      is_late: s.is_late === 1,
+      is_checked: s.is_checked == null ? null : s.is_checked === 1,
+    });
+  }
+
+  const overridesMap = new Map<number, { score_override: number | null; checked_override: boolean | null; feedback_override: string | null }>();
+  for (const o of ovRows) {
+    overridesMap.set(o.homework_id, {
+      score_override: o.score_override,
+      checked_override: o.checked_override == null ? null : o.checked_override === 1,
+      feedback_override: o.feedback_override,
+    });
+  }
+
+  return hwRows.map((r) => mapHomeworkRow(r, groupsMap, subsMap, overridesMap));
+}
+
+export async function getLocalHomeworkById(homeworkId: number): Promise<EnrichedHomeworkItem | null> {
+  const all = await getLocalHomeworks();
+  return all.find((h) => h.id === homeworkId) ?? null;
+}
+
+export async function getLocalGroupMembers(groupId: number): Promise<HomeworkGroupMemberInfo[]> {
+  const db = await getDb();
+  await ensureHomeworkTables(db);
+  const rows = await db.getAllAsync<any>(
+    `SELECT student_id, full_name, role, joined_at, score_override, checked_override, feedback_override
+     FROM local_homework_group_members
+     WHERE group_id = ?
+     ORDER BY (role = 'leader') DESC, joined_at ASC`,
+    [groupId],
+  );
+  return rows.map((r) => ({
+    ...r,
+    checked_override: r.checked_override == null ? null : r.checked_override === 1,
+  }));
+}
+
+export async function getPendingHomeworkCount(courseId?: number): Promise<number> {
+  const db = await getDb();
+  await ensureHomeworkTables(db);
+  const row = await db.getFirstAsync<{ cnt: number }>(
+    `SELECT COUNT(*) AS cnt
+     FROM local_homeworks h
+     LEFT JOIN local_homework_submissions s ON s.homework_id = h.id
+     WHERE h.status = 'published'
+       AND s.id IS NULL
+       ${courseId ? 'AND h.course_id = ?' : ''}`,
+    courseId ? [courseId] : [],
+  );
+  return row?.cnt ?? 0;
+}
+
+export async function upsertLocalSubmission(s: HomeworkSubmissionItem): Promise<void> {
+  const db = await getDb();
+  await ensureHomeworkTables(db);
+  await db.runAsync(
+    `INSERT OR REPLACE INTO local_homework_submissions
+      (id, homework_id, student_id, group_id, r2_key, original_filename, mime_type, size_bytes, submitted_at, is_late, status, is_checked, score, feedback, graded_at, file_expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      s.id,
+      s.homework_id,
+      s.student_id,
+      s.group_id,
+      s.r2_key,
+      s.original_filename,
+      s.mime_type,
+      s.size_bytes,
+      s.submitted_at,
+      s.is_late ? 1 : 0,
+      s.status,
+      s.is_checked == null ? null : s.is_checked ? 1 : 0,
+      s.score,
+      s.feedback,
+      s.graded_at,
+      s.file_expires_at,
+    ],
+  );
 }

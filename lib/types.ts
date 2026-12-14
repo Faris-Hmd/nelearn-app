@@ -129,3 +129,68 @@ export interface CalendarEventItem {
   end_date: string | null;
   sort_order: number;
 }
+
+export type HomeworkSubmissionMode = 'individual' | 'group';
+export type HomeworkGroupFormation = 'student_formed' | 'doctor_assigned';
+export type HomeworkGradingMode = 'check' | 'score';
+export type HomeworkStatus = 'draft' | 'published' | 'closed';
+
+export interface HomeworkItem {
+  id: number;
+  course_id: number;
+  title: string;
+  title_ar: string | null;
+  description: string | null;
+  attachment_r2_key: string | null;
+  attachment_filename: string | null;
+  attachment_size_bytes: number | null;
+  submission_mode: HomeworkSubmissionMode;
+  min_group_size: number;
+  max_group_size: number;
+  group_formation: HomeworkGroupFormation;
+  allowed_extensions: string[];
+  max_size_mb: number;
+  grading_mode: HomeworkGradingMode;
+  max_score: number | null;
+  due_at: string;
+  allow_late: boolean;
+  status: HomeworkStatus;
+}
+
+export interface HomeworkGroupItem {
+  id: number;
+  homework_id: number;
+  name: string;
+  join_code: string;
+  leader_student_id: string | null;
+  is_locked: boolean;
+}
+
+export interface HomeworkGroupMemberInfo {
+  student_id: string;
+  full_name: string;
+  role: 'leader' | 'member';
+  joined_at: string;
+  score_override?: number | null;
+  checked_override?: boolean | null;
+  feedback_override?: string | null;
+}
+
+export interface HomeworkSubmissionItem {
+  id: number;
+  homework_id: number;
+  student_id: string;
+  group_id: number | null;
+  r2_key: string;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  submitted_at: string;
+  is_late: boolean;
+  status: 'submitted' | 'graded' | 'returned';
+  is_checked: boolean | null;
+  score: number | null;
+  feedback: string | null;
+  graded_at: string | null;
+  file_expires_at: string | null;
+}
