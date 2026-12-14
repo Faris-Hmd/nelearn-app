@@ -13,7 +13,7 @@ import type { MaterialItem } from './types';
 
 const R2_PUBLIC_URL = (
   process.env.EXPO_PUBLIC_R2_PUBLIC_URL ??
-  'https://pub-3d49bf9ba13a4da481a31dfab9e45d10.r2.dev'
+  'https://pub-7d16a3b3c56a4d34aeb35cb0fab3a28b.r2.dev'
 ).replace(/\/+$/, '');
 
 const BASE_DIR = `${FileSystem.documentDirectory ?? ''}nelearn/`;

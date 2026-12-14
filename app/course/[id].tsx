@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -19,6 +20,7 @@ import {
   getLocalCourseById,
   getLocalMaterialsForCourse,
 } from '@/lib/db';
+import { formatBytes, formatChapterTitle, formatMaterialTitle } from '@/lib/i18n';
 import { Colors, Fonts, Radius, Spacing } from '@/lib/theme';
 import type { ChapterItem, CourseItem, MaterialItem } from '@/lib/types';
 
@@ -53,6 +55,7 @@ export default function CourseDetailScreen() {
   const [chapters, setChapters] = useState<ChapterItem[]>([]);
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkTargetIds, setBulkTargetIds] = useState<number[]>([]);
   const [busyChapterId, setBusyChapterId] = useState<number | null>(null);
   const [expandedChapters, setExpandedChapters] = useState<Record<number, boolean>>({});
 
@@ -81,12 +84,17 @@ export default function CourseDetailScreen() {
   }
 
   async function handleDownloadCourse() {
+    const pending = materials.filter(
+      (m) => m.r2_key && (!m.local_uri || (m.downloaded_version ?? 0) < m.version),
+    );
+    setBulkTargetIds(pending.map((m) => m.id));
     setBulkBusy(true);
     try {
-      const { failed } = await enqueueDownload(materials);
+      const { failed } = await enqueueDownload(pending);
       if (failed.length > 0) Alert.alert(t('error'), failed[0]);
     } finally {
       setBulkBusy(false);
+      setBulkTargetIds([]);
     }
   }
 
@@ -114,9 +122,38 @@ export default function CourseDetailScreen() {
   }
 
   const courseTitle = course ? (isRTL ? course.name_ar || course.name : course.name) : '';
-  const hasCoursePending = materials.some(
+  const pendingCourseMats = materials.filter(
     (m) => m.r2_key && (!m.local_uri || (m.downloaded_version ?? 0) < m.version),
   );
+  const hasCoursePending = pendingCourseMats.length > 0;
+  const pendingBytes = pendingCourseMats.reduce((sum, m) => sum + (m.size_bytes ?? 0), 0);
+
+  const bulkTargets =
+    bulkTargetIds.length > 0
+      ? materials.filter((m) => bulkTargetIds.includes(m.id))
+      : [];
+  const bulkTotalBytes = bulkTargets.reduce((sum, m) => sum + (m.size_bytes ?? 0), 0);
+  let bulkDownloadedBytes = 0;
+  let bulkDoneCount = 0;
+  let bulkCurrentMat: MaterialItem | null = null;
+  for (const m of bulkTargets) {
+    const sz = m.size_bytes ?? 0;
+    const isDone = Boolean(m.local_uri) && (m.downloaded_version ?? 0) >= m.version;
+    const frac = activeDownloads[m.id];
+    if (isDone) {
+      bulkDoneCount++;
+      bulkDownloadedBytes += sz;
+    } else if (frac !== undefined) {
+      bulkCurrentMat = m;
+      bulkDownloadedBytes += sz * frac;
+    }
+  }
+  const bulkPct =
+    bulkTotalBytes > 0
+      ? Math.min(100, Math.round((bulkDownloadedBytes / bulkTotalBytes) * 100))
+      : bulkTargets.length > 0
+        ? Math.round((bulkDoneCount / bulkTargets.length) * 100)
+        : 0;
   const totalMaterials = materials.length;
   const completedMaterials = materials.filter((m) => m.completed).length;
   const coursePct =
@@ -152,7 +189,11 @@ export default function CourseDetailScreen() {
                 <Ionicons name="cloud-download-outline" size={16} color={Colors.brand} />
               )}
               <Text style={styles.dlCoursePillText}>
-                {bulkBusy ? t('downloading') : t('download')}
+                {bulkBusy
+                  ? t('downloading')
+                  : pendingBytes > 0
+                    ? `${t('download')} (${formatBytes(pendingBytes)})`
+                    : t('download')}
               </Text>
             </Pressable>
           )}
@@ -162,7 +203,7 @@ export default function CourseDetailScreen() {
       <ScrollView
         contentContainerStyle={styles.body}
         refreshControl={
-          <RefreshControl refreshing={syncing} onRefresh={syncNow} colors={[Colors.brand]} />
+          <RefreshControl refreshing={syncing} onRefresh={() => syncNow(true)} colors={[Colors.brand]} />
         }
       >
         {(chapters.length > 0 || totalMaterials > 0) && (
@@ -225,7 +266,7 @@ export default function CourseDetailScreen() {
                   />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[styles.chapterTitle, dirStyle]}>
-                      {String(ch.chapter_number ?? 1).padStart(2, '0')} - {ch.title}
+                      {formatChapterTitle(ch.title)}
                     </Text>
                     <Text style={[styles.chapterSub, dirStyle]}>
                       {chDone}/{chMats.length} {t('completed')}
@@ -278,7 +319,7 @@ export default function CourseDetailScreen() {
                       </View>
 
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.matTitle, dirStyle]}>{m.title}</Text>
+                        <Text style={[styles.matTitle, dirStyle]}>{formatMaterialTitle(m.title)}</Text>
                         <View style={styles.matMetaRow}>
                           <Text style={styles.matMeta}>{m.type.toUpperCase()}</Text>
                           {needsUpdate && (
@@ -314,6 +355,36 @@ export default function CourseDetailScreen() {
           })
         )}
       </ScrollView>
+
+      <Modal visible={bulkBusy} transparent statusBarTranslucent animationType="fade">
+        <View style={styles.dlOverlay}>
+          <View style={styles.dlModalCard}>
+            <ActivityIndicator size="large" color={Colors.brand} />
+            <Text style={[styles.dlModalTitle, dirStyle]}>{t('downloading')}</Text>
+            <Text style={[styles.dlModalCourse, dirStyle]} numberOfLines={1}>
+              {courseTitle}
+            </Text>
+            {bulkCurrentMat && (
+              <Text style={[styles.dlModalFile, dirStyle]} numberOfLines={2}>
+                {formatMaterialTitle(bulkCurrentMat.title)}
+              </Text>
+            )}
+            <View style={styles.dlModalTrack}>
+              <View style={[styles.dlModalFill, { width: `${bulkPct}%` }]} />
+            </View>
+            <View style={styles.dlModalMetaRow}>
+              <Text style={styles.dlModalMeta}>
+                {bulkTotalBytes > 0
+                  ? `${formatBytes(bulkDownloadedBytes)} / ${formatBytes(bulkTotalBytes)}`
+                  : `${bulkDoneCount} / ${bulkTargets.length}`}
+              </Text>
+              <Text style={styles.dlModalPct}>
+                {bulkPct}% ({bulkDoneCount}/{bulkTargets.length})
+              </Text>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -416,4 +487,68 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   progFill: { height: 4, backgroundColor: Colors.accent },
+  dlOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  dlModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: Colors.card,
+    borderRadius: Radius.lg,
+    padding: Spacing.lg,
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  dlModalTitle: {
+    fontSize: 16,
+    fontFamily: Fonts.extraBold,
+    color: Colors.primaryDark,
+    marginTop: 4,
+  },
+  dlModalCourse: {
+    fontSize: 13,
+    fontFamily: Fonts.bold,
+    color: Colors.textSecondary,
+  },
+  dlModalFile: {
+    fontSize: 12.5,
+    fontFamily: Fonts.semiBold,
+    color: Colors.brand,
+    textAlign: 'center',
+  },
+  dlModalTrack: {
+    width: '100%',
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.border,
+    overflow: 'hidden',
+    marginTop: 6,
+  },
+  dlModalFill: {
+    height: 8,
+    backgroundColor: Colors.brand,
+  },
+  dlModalMetaRow: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  dlModalMeta: {
+    fontSize: 12,
+    fontFamily: Fonts.semiBold,
+    color: Colors.textSecondary,
+  },
+  dlModalPct: {
+    fontSize: 12,
+    fontFamily: Fonts.extraBold,
+    color: Colors.brand,
+  },
 });

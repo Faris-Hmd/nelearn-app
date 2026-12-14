@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { useApp } from '@/context/AppContext';
 import { Colors, Radius } from '@/lib/theme';
 
 const RNWebView = WebView as unknown as React.ComponentType<any>;
@@ -40,25 +41,33 @@ async function ensurePdfJsAssets(): Promise<string | null> {
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=4.0, user-scalable=yes" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; background: #262626; overflow: auto; }
-    body { display: flex; flex-direction: column; align-items: center; padding: 10px 6px 24px; }
-    canvas { background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.45); max-width: 100%; height: auto !important; border-radius: 4px; }
+    html, body { width: 100%; height: 100%; background: #262626; overflow-y: auto; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    body { padding: 10px 8px 28px; }
+    #pages { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 100%; }
+    .page-wrap { position: relative; background: #333; box-shadow: 0 2px 10px rgba(0,0,0,0.45); border-radius: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .page-wrap canvas { display: block; background: #fff; }
+    .page-ph { color: #999; font-family: sans-serif; font-size: 13px; }
     #msg { color: #eee; font-family: sans-serif; margin-top: 40px; font-size: 14px; text-align: center; }
   </style>
   <script src="./pdf.min.js"></script>
 </head>
 <body>
   <div id="msg">جاري فتح الملف...</div>
-  <canvas id="pdf-canvas" style="display:none;"></canvas>
+  <div id="pages"></div>
   <script>
     (function() {
       var chunks = [];
       var pdfDoc = null;
       var currentPage = 1;
       var currentZoom = 1.0;
-      var canvas = document.getElementById('pdf-canvas');
-      var ctx = canvas.getContext('2d');
+      var pagesEl = document.getElementById('pages');
       var msg = document.getElementById('msg');
+      var observer = null;
+      var renderingSet = new Set();
+      var renderedMap = new Map();
+      var baseAspect = 1.414;
+      var scrollRaf = null;
+      var lastPostedPage = 0;
 
       function post(obj) {
         if (window.ReactNativeWebView) {
@@ -66,33 +75,142 @@ async function ensurePdfJsAssets(): Promise<string | null> {
         }
       }
 
-      async function render(num, zoom) {
-        if (!pdfDoc) return;
-        currentPage = Math.min(Math.max(1, num), pdfDoc.numPages);
-        if (zoom) currentZoom = zoom;
-        try {
-          var p = await pdfDoc.getPage(currentPage);
-          var baseVp = p.getViewport({ scale: 1 });
-          var containerW = Math.max(280, (document.documentElement.clientWidth || window.innerWidth) - 16);
-          var fitScale = containerW / baseVp.width;
-          var dpr = Math.min(window.devicePixelRatio || 1, 2);
-          var viewport = p.getViewport({ scale: fitScale * currentZoom * dpr });
+      function getPageWidth() {
+        var containerW = Math.max(280, (document.documentElement.clientWidth || window.innerWidth) - 16);
+        return Math.round(containerW * currentZoom);
+      }
 
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
-          canvas.style.width = Math.round(viewport.width / dpr) + 'px';
-          canvas.style.height = Math.round(viewport.height / dpr) + 'px';
-          canvas.style.display = 'block';
-          msg.style.display = 'none';
-
-          await p.render({ canvasContext: ctx, viewport: viewport }).promise;
-          post({ type: 'page', page: currentPage, total: pdfDoc.numPages });
-        } catch (err) {
-          msg.style.display = 'block';
-          msg.textContent = 'Render error: ' + (err && err.message ? err.message : err);
-          post({ type: 'error', error: String(err) });
+      function pruneDistantPages(centerPage) {
+        if (renderedMap.size <= 16) return;
+        var entries = Array.from(renderedMap.keys()).sort(function(a, b) {
+          return Math.abs(b - centerPage) - Math.abs(a - centerPage);
+        });
+        while (renderedMap.size > 12 && entries.length > 0) {
+          var far = entries.shift();
+          var wrap = renderedMap.get(far);
+          if (wrap) {
+            wrap.innerHTML = '<span class="page-ph">' + far + '</span>';
+          }
+          renderedMap.delete(far);
         }
       }
+
+      async function renderPage(num) {
+        if (!pdfDoc || renderedMap.has(num) || renderingSet.has(num)) return;
+        var wrap = pagesEl.querySelector('.page-wrap[data-page="' + num + '"]');
+        if (!wrap) return;
+        renderingSet.add(num);
+        try {
+          var p = await pdfDoc.getPage(num);
+          var baseVp = p.getViewport({ scale: 1 });
+          var targetW = getPageWidth();
+          var fitScale = targetW / baseVp.width;
+          var dpr = Math.min(window.devicePixelRatio || 1, 2);
+          var viewport = p.getViewport({ scale: fitScale * dpr });
+
+          var cssW = Math.round(viewport.width / dpr);
+          var cssH = Math.round(viewport.height / dpr);
+          wrap.style.width = cssW + 'px';
+          wrap.style.height = cssH + 'px';
+
+          var canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          canvas.style.width = cssW + 'px';
+          canvas.style.height = cssH + 'px';
+
+          wrap.innerHTML = '';
+          wrap.appendChild(canvas);
+          var ctx = canvas.getContext('2d');
+          await p.render({ canvasContext: ctx, viewport: viewport }).promise;
+          renderedMap.set(num, wrap);
+          pruneDistantPages(currentPage);
+        } catch (err) {
+          post({ type: 'error', error: String(err) });
+        } finally {
+          renderingSet.delete(num);
+        }
+      }
+
+      function setupPages(startPage) {
+        pagesEl.innerHTML = '';
+        renderedMap.clear();
+        renderingSet.clear();
+        if (observer) observer.disconnect();
+
+        var pageW = getPageWidth();
+        var estH = Math.round(pageW * baseAspect);
+
+        for (var i = 1; i <= pdfDoc.numPages; i++) {
+          var wrap = document.createElement('div');
+          wrap.className = 'page-wrap';
+          wrap.setAttribute('data-page', String(i));
+          wrap.style.width = pageW + 'px';
+          wrap.style.height = estH + 'px';
+          wrap.innerHTML = '<span class="page-ph">' + i + '</span>';
+          pagesEl.appendChild(wrap);
+        }
+
+        observer = new IntersectionObserver(function(entries) {
+          entries.forEach(function(entry) {
+            if (entry.isIntersecting) {
+              var n = Number(entry.target.getAttribute('data-page'));
+              if (n) renderPage(n);
+            }
+          });
+        }, { root: null, rootMargin: '900px 0px', threshold: 0.01 });
+
+        var wraps = pagesEl.querySelectorAll('.page-wrap');
+        wraps.forEach(function(w) { observer.observe(w); });
+
+        msg.style.display = 'none';
+        currentPage = Math.min(Math.max(1, startPage || 1), pdfDoc.numPages);
+        if (currentPage > 1) {
+          var target = pagesEl.querySelector('.page-wrap[data-page="' + currentPage + '"]');
+          if (target) target.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
+        renderPage(currentPage);
+        if (currentPage + 1 <= pdfDoc.numPages) renderPage(currentPage + 1);
+        lastPostedPage = currentPage;
+        post({ type: 'page', page: currentPage, total: pdfDoc.numPages });
+      }
+
+      function updateVisiblePage() {
+        if (!pdfDoc) return;
+        var midY = window.innerHeight * 0.35;
+        var wraps = pagesEl.querySelectorAll('.page-wrap');
+        var bestPage = currentPage;
+        var bestDist = Infinity;
+        for (var i = 0; i < wraps.length; i++) {
+          var r = wraps[i].getBoundingClientRect();
+          if (r.bottom < 0) continue;
+          if (r.top > window.innerHeight) break;
+          var dist = Math.abs(r.top - midY);
+          if (r.top <= midY && r.bottom >= midY) {
+            bestPage = Number(wraps[i].getAttribute('data-page'));
+            break;
+          }
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestPage = Number(wraps[i].getAttribute('data-page'));
+          }
+        }
+        if (bestPage !== currentPage) {
+          currentPage = bestPage;
+        }
+        if (currentPage !== lastPostedPage) {
+          lastPostedPage = currentPage;
+          post({ type: 'page', page: currentPage, total: pdfDoc.numPages });
+        }
+      }
+
+      window.addEventListener('scroll', function() {
+        if (scrollRaf) return;
+        scrollRaf = requestAnimationFrame(function() {
+          scrollRaf = null;
+          updateVisiblePage();
+        });
+      }, { passive: true });
 
       window.pushPdfChunk = function(c) {
         chunks.push(c);
@@ -112,9 +230,14 @@ async function ensurePdfJsAssets(): Promise<string | null> {
           }
           pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
           pdfjsLib.getDocument({ data: bytes }).promise
-            .then(function(doc) {
+            .then(async function(doc) {
               pdfDoc = doc;
-              render(currentPage, currentZoom);
+              try {
+                var p1 = await doc.getPage(1);
+                var vp1 = p1.getViewport({ scale: 1 });
+                if (vp1.width > 0) baseAspect = vp1.height / vp1.width;
+              } catch (e) {}
+              setupPages(currentPage);
             })
             .catch(function(err) {
               msg.textContent = 'Error: ' + (err && err.message ? err.message : err);
@@ -126,8 +249,23 @@ async function ensurePdfJsAssets(): Promise<string | null> {
         }
       };
 
-      window.goPage = function(n) { render(n, currentZoom); };
-      window.setZoom = function(z) { render(currentPage, z); };
+      window.goPage = function(n) {
+        if (!pdfDoc) return;
+        var clamped = Math.min(Math.max(1, n), pdfDoc.numPages);
+        currentPage = clamped;
+        lastPostedPage = clamped;
+        var target = pagesEl.querySelector('.page-wrap[data-page="' + clamped + '"]');
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        renderPage(clamped);
+        post({ type: 'page', page: clamped, total: pdfDoc.numPages });
+      };
+
+      window.setZoom = function(z) {
+        if (!pdfDoc) return;
+        currentZoom = z;
+        var keepPage = currentPage;
+        setupPages(keepPage);
+      };
 
       post({ type: 'ready' });
     })();
@@ -148,6 +286,8 @@ interface OfflinePdfViewerProps {
   localUri: string;
   initialPage?: number;
   fullScreen?: boolean;
+  isFullscreenMode?: boolean;
+  onToggleFullscreen?: () => void;
   onPageChange?: (page: number, totalPages: number) => void;
   onOpenExternal?: () => void;
 }
@@ -156,9 +296,12 @@ export function OfflinePdfViewer({
   localUri,
   initialPage = 1,
   fullScreen = false,
+  isFullscreenMode = false,
+  onToggleFullscreen,
   onPageChange,
   onOpenExternal,
 }: OfflinePdfViewerProps) {
+  const { isRTL } = useApp();
   const webRef = useRef<WebView>(null);
   const initialPageRef = useRef(Math.max(1, initialPage));
   const pdfBase64Ref = useRef<string | null>(null);
@@ -167,7 +310,6 @@ export function OfflinePdfViewer({
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(Math.max(1, initialPage));
   const [totalPages, setTotalPages] = useState(0);
-  const [zoom, setZoom] = useState(1.0);
 
   useEffect(() => {
     let active = true;
@@ -220,12 +362,6 @@ export function OfflinePdfViewer({
     webRef.current?.injectJavaScript(`window.goPage && window.goPage(${clamped}); true;`);
   }
 
-  function changeZoom(delta: number) {
-    const next = Math.min(2.6, Math.max(0.8, Number((zoom + delta).toFixed(2))));
-    setZoom(next);
-    webRef.current?.injectJavaScript(`window.setZoom && window.setZoom(${next}); true;`);
-  }
-
   if (error) {
     return (
       <View style={styles.fallbackBox}>
@@ -259,7 +395,7 @@ export function OfflinePdfViewer({
             onPress={() => changePage(page - 1)}
             disabled={page <= 1}
           >
-            <Ionicons name="chevron-back" size={20} color="#fff" />
+            <Ionicons name={isRTL ? 'chevron-forward' : 'chevron-back'} size={20} color="#fff" />
           </Pressable>
           <Text style={styles.pageLabel}>
             {totalPages > 0 ? `${page} / ${totalPages}` : '...'}
@@ -269,23 +405,28 @@ export function OfflinePdfViewer({
             onPress={() => changePage(page + 1)}
             disabled={totalPages > 0 && page >= totalPages}
           >
-            <Ionicons name="chevron-forward" size={20} color="#fff" />
+            <Ionicons name={isRTL ? 'chevron-back' : 'chevron-forward'} size={20} color="#fff" />
           </Pressable>
         </View>
 
-        <View style={styles.toolGroup}>
-          <Pressable style={styles.toolBtn} onPress={() => changeZoom(-0.25)}>
-            <Ionicons name="remove" size={18} color="#fff" />
-          </Pressable>
-          <Pressable style={styles.toolBtn} onPress={() => changeZoom(0.25)}>
-            <Ionicons name="add" size={18} color="#fff" />
-          </Pressable>
-          {onOpenExternal && (
-            <Pressable style={styles.toolBtn} onPress={onOpenExternal}>
-              <Ionicons name="open-outline" size={18} color={Colors.goldLight} />
-            </Pressable>
-          )}
-        </View>
+        {(onToggleFullscreen || onOpenExternal) && (
+          <View style={styles.toolGroup}>
+            {onToggleFullscreen && (
+              <Pressable style={styles.toolBtn} onPress={onToggleFullscreen}>
+                <Ionicons
+                  name={isFullscreenMode ? 'contract-outline' : 'expand-outline'}
+                  size={18}
+                  color="#fff"
+                />
+              </Pressable>
+            )}
+            {onOpenExternal && (
+              <Pressable style={styles.toolBtn} onPress={onOpenExternal}>
+                <Ionicons name="open-outline" size={18} color={Colors.goldLight} />
+              </Pressable>
+            )}
+          </View>
+        )}
       </View>
 
       {/* PDF Canvas WebView */}
@@ -298,6 +439,7 @@ export function OfflinePdfViewer({
         allowFileAccessFromFileURLs
         allowUniversalAccessFromFileURLs
         style={styles.webview}
+        nestedScrollEnabled
         javaScriptEnabled
         domStorageEnabled
         onError={(e: any) => setError(e?.nativeEvent?.description ?? 'WebView failed to load')}

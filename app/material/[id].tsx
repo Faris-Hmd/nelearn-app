@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Image,
   Linking,
   Pressable,
@@ -31,9 +32,11 @@ import {
   openDownloadedFileExternally,
   readLocalTextFile,
 } from '@/lib/downloader';
-import { formatBytes } from '@/lib/i18n';
+import { formatBytes, formatChapterTitle, formatMaterialTitle } from '@/lib/i18n';
 import { Colors, Fonts, Radius, Spacing } from '@/lib/theme';
 import type { ChapterItem, CourseItem, MaterialItem } from '@/lib/types';
+
+const VIDEO_SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
 
 function OfflineVideoPlayer({
   uri,
@@ -44,8 +47,11 @@ function OfflineVideoPlayer({
   initialSec: number;
   onSaveProgress: (sec: number, percent: number, completed: boolean) => void;
 }) {
+  const videoRef = useRef<VideoView>(null);
+  const [speed, setSpeed] = useState<number>(1);
   const player = useVideoPlayer(uri, (p) => {
     p.loop = false;
+    p.preservesPitch = true;
     if (initialSec > 2) {
       p.currentTime = initialSec;
     }
@@ -63,14 +69,55 @@ function OfflineVideoPlayer({
     return () => clearInterval(interval);
   }, [player, onSaveProgress]);
 
+  function handleSpeedChange(rate: number) {
+    setSpeed(rate);
+    player.preservesPitch = true;
+    player.playbackRate = rate;
+  }
+
   return (
-    <View style={styles.videoWrap}>
-      <VideoView
-        style={styles.video}
-        player={player}
-        nativeControls
-        allowsPictureInPicture
-      />
+    <View style={styles.videoSection}>
+      <View style={styles.videoWrap}>
+        <VideoView
+          ref={videoRef}
+          style={styles.video}
+          player={player}
+          nativeControls
+          allowsPictureInPicture
+          fullscreenOptions={{
+            enable: true,
+            orientation: 'landscape',
+            autoExitOnRotate: true,
+          }}
+        />
+      </View>
+      <View style={styles.videoControlsBar}>
+        <View style={styles.speedRow}>
+          <Ionicons name="speedometer-outline" size={15} color={Colors.textSecondary} />
+          {VIDEO_SPEEDS.map((rate) => {
+            const active = speed === rate;
+            return (
+              <Pressable
+                key={rate}
+                onPress={() => handleSpeedChange(rate)}
+                style={[styles.speedPill, active && styles.speedPillActive]}
+                hitSlop={4}
+              >
+                <Text style={[styles.speedText, active && styles.speedTextActive]}>
+                  {rate}x
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Pressable
+          onPress={() => videoRef.current?.enterFullscreen()}
+          style={styles.rotateBtn}
+          hitSlop={6}
+        >
+          <Ionicons name="phone-landscape-outline" size={17} color={Colors.brand} />
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -148,21 +195,8 @@ function OfflineAudioPlayer({
   );
 }
 
-function pad2(n: number | null | undefined): string {
-  return String(Math.max(1, n ?? 1)).padStart(2, '0');
-}
-
-function cleanChapterTitle(title: string): string {
-  const stripped = title
-    .replace(/^(?:الفصل\s+(?:الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|\d+)|Chapter\s+\d+)\s*[:\-–]\s*/i, '')
-    .trim();
-  return stripped || title;
-}
-
 type OrderedMaterial = MaterialItem & {
   chapterTitle: string;
-  chapterNumber: number;
-  lecNumber: number;
 };
 
 export default function MaterialViewerScreen() {
@@ -181,8 +215,22 @@ export default function MaterialViewerScreen() {
   const [navBusy, setNavBusy] = useState<'prev' | 'next' | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarBusyId, setSidebarBusyId] = useState<number | null>(null);
+  const [pdfFullscreen, setPdfFullscreen] = useState(false);
 
   const dirStyle = { textAlign: 'left', writingDirection: isRTL ? 'rtl' : 'ltr' } as const;
+
+  useEffect(() => {
+    setPdfFullscreen(false);
+  }, [materialId]);
+
+  useEffect(() => {
+    if (!pdfFullscreen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setPdfFullscreen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [pdfFullscreen]);
 
   useEffect(() => {
     let active = true;
@@ -204,15 +252,12 @@ export default function MaterialViewerScreen() {
           setChapters(chs);
           setCourseMaterials(courseMats);
           const ordered: OrderedMaterial[] = [];
-          chs.forEach((ch, chIdx) => {
-            const chNum = ch.chapter_number ?? chIdx + 1;
+          chs.forEach((ch) => {
             const chMats = courseMats.filter((cm) => cm.chapter_id === ch.id);
-            chMats.forEach((cm, lecIdx) => {
+            chMats.forEach((cm) => {
               ordered.push({
                 ...cm,
                 chapterTitle: ch.title,
-                chapterNumber: chNum,
-                lecNumber: lecIdx + 1,
               });
             });
           });
@@ -342,56 +387,61 @@ export default function MaterialViewerScreen() {
     currentIdx >= 0 && currentIdx < orderedList.length - 1 ? orderedList[currentIdx + 1] : null;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name={isRTL ? 'arrow-forward' : 'arrow-back'} size={22} color="#fff" />
-        </Pressable>
-        {chapters.length > 0 && (
-          <Pressable
-            onPress={() => setSidebarOpen(true)}
-            style={styles.headerActionBtn}
-            hitSlop={8}
-            accessibilityLabel={t('courseOutline')}
-          >
-            <Ionicons name="list-outline" size={21} color="#fff" />
+    <SafeAreaView
+      style={[styles.safe, pdfFullscreen && { backgroundColor: '#262626' }]}
+      edges={['top', 'bottom']}
+    >
+      {!pdfFullscreen && (
+        <View style={styles.header}>
+          <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+            <Ionicons name={isRTL ? 'arrow-forward' : 'arrow-back'} size={22} color="#fff" />
           </Pressable>
-        )}
-        <View style={{ flex: 1 }} />
-        <Pressable
-          onPress={toggleCompleted}
-          style={[
-            styles.headerCompletePill,
-            material.completed && styles.headerCompletePillDone,
-          ]}
-          hitSlop={6}
-        >
-          <Ionicons
-            name={material.completed ? 'checkmark-circle' : 'checkmark-circle-outline'}
-            size={17}
-            color={material.completed ? Colors.success : '#fff'}
-          />
-          <Text
+          {chapters.length > 0 && (
+            <Pressable
+              onPress={() => setSidebarOpen(true)}
+              style={styles.headerActionBtn}
+              hitSlop={8}
+              accessibilityLabel={t('courseOutline')}
+            >
+              <Ionicons name="list-outline" size={21} color="#fff" />
+            </Pressable>
+          )}
+          <View style={{ flex: 1 }} />
+          <Pressable
+            onPress={toggleCompleted}
             style={[
-              styles.headerCompleteText,
-              material.completed && { color: Colors.success },
+              styles.headerCompletePill,
+              material.completed && styles.headerCompletePillDone,
             ]}
-            numberOfLines={1}
+            hitSlop={6}
           >
-            {material.completed ? t('completed') : t('markCompleted')}
-          </Text>
-        </Pressable>
-        {getPublicMaterialUrl(material) && (
-          <Pressable
-            onPress={handleShareLink}
-            style={styles.headerActionBtn}
-            hitSlop={8}
-            accessibilityLabel={t('shareLink')}
-          >
-            <Ionicons name="share-social-outline" size={20} color="#fff" />
+            <Ionicons
+              name={material.completed ? 'checkmark-circle' : 'checkmark-circle-outline'}
+              size={17}
+              color={material.completed ? Colors.success : '#fff'}
+            />
+            <Text
+              style={[
+                styles.headerCompleteText,
+                material.completed && { color: Colors.success },
+              ]}
+              numberOfLines={1}
+            >
+              {material.completed ? t('completed') : t('markCompleted')}
+            </Text>
           </Pressable>
-        )}
-      </View>
+          {getPublicMaterialUrl(material) && (
+            <Pressable
+              onPress={handleShareLink}
+              style={styles.headerActionBtn}
+              hitSlop={8}
+              accessibilityLabel={t('shareLink')}
+            >
+              <Ionicons name="share-outline" size={20} color="#fff" />
+            </Pressable>
+          )}
+        </View>
+      )}
 
       {showFullPdf && material.local_uri ? (
         <View style={styles.pdfFullWrap}>
@@ -399,6 +449,8 @@ export default function MaterialViewerScreen() {
             localUri={material.local_uri}
             initialPage={Math.max(1, material.progress_position)}
             fullScreen
+            isFullscreenMode={pdfFullscreen}
+            onToggleFullscreen={() => setPdfFullscreen((v) => !v)}
             onPageChange={(page, total) => {
               const pct = total > 0 ? (page / total) * 100 : 0;
               persistProgress(page, pct, total > 0 && page >= total);
@@ -477,41 +529,19 @@ export default function MaterialViewerScreen() {
             </View>
           )}
 
-        {/* Completion toggle (strictly private to the student) */}
-        <Pressable
-          style={[
-            styles.completeBtn,
-            material.completed && styles.completeBtnDone,
-          ]}
-          onPress={toggleCompleted}
-        >
-          <Ionicons
-            name={material.completed ? 'checkmark-circle' : 'checkmark-circle-outline'}
-            size={22}
-            color={material.completed ? Colors.success : Colors.primary}
-          />
-          <Text
-            style={[
-              styles.completeText,
-              material.completed && { color: Colors.success },
-            ]}
-          >
-            {material.completed ? t('completed') : t('markCompleted')}
-          </Text>
-        </Pressable>
         </ScrollView>
       )}
 
-      {currentItem && (
+      {!pdfFullscreen && currentItem && (
         <View style={styles.currentFileBar}>
           <Ionicons name="document-text-outline" size={13} color={Colors.brand} />
           <Text style={[styles.currentFileText, dirStyle]} numberOfLines={2}>
-            {`${pad2(currentItem.chapterNumber)} - ${cleanChapterTitle(currentItem.chapterTitle)} · ${pad2(currentItem.lecNumber)} - ${currentItem.title}`}
+            {`${formatChapterTitle(currentItem.chapterTitle)} / ${formatMaterialTitle(currentItem.title)}`}
           </Text>
         </View>
       )}
 
-      {orderedList.length > 1 && (
+      {!pdfFullscreen && orderedList.length > 1 && (
         <View style={styles.navBar}>
           <Pressable
             style={[styles.navSideBtn, !prevItem && styles.navArrowDisabled]}
@@ -528,14 +558,15 @@ export default function MaterialViewerScreen() {
                 color={prevItem ? Colors.brand : Colors.textSecondary}
               />
             )}
-            <View style={styles.navTextCol}>
-              <Text style={[styles.navKicker, dirStyle]} numberOfLines={1}>
-                {prevItem ? `${pad2(prevItem.chapterNumber)} - ${cleanChapterTitle(prevItem.chapterTitle)}` : t('prevLabel')}
-              </Text>
-              <Text style={[styles.navNextTitle, dirStyle]} numberOfLines={2}>
-                {prevItem ? `${pad2(prevItem.lecNumber)} - ${prevItem.title}` : '—'}
-              </Text>
-            </View>
+            <Text
+              style={[
+                styles.navBtnLabel,
+                !prevItem && { color: Colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {t('prevLabel')}
+            </Text>
           </Pressable>
 
           <View style={styles.navDivider} />
@@ -546,20 +577,15 @@ export default function MaterialViewerScreen() {
             disabled={!nextItem || navBusy !== null}
             hitSlop={6}
           >
-            <View style={[styles.navTextCol, { alignItems: 'flex-end' }]}>
-              <Text
-                style={[styles.navKicker, { textAlign: 'right', writingDirection: isRTL ? 'rtl' : 'ltr' }]}
-                numberOfLines={1}
-              >
-                {nextItem ? `${pad2(nextItem.chapterNumber)} - ${cleanChapterTitle(nextItem.chapterTitle)}` : t('nextUp')}
-              </Text>
-              <Text
-                style={[styles.navNextTitle, { textAlign: 'right', writingDirection: isRTL ? 'rtl' : 'ltr' }]}
-                numberOfLines={2}
-              >
-                {nextItem ? `${pad2(nextItem.lecNumber)} - ${nextItem.title}` : '—'}
-              </Text>
-            </View>
+            <Text
+              style={[
+                styles.navBtnLabel,
+                !nextItem && { color: Colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {t('nextUp')}
+            </Text>
             {navBusy === 'next' ? (
               <ActivityIndicator size="small" color={Colors.brand} />
             ) : (
@@ -636,8 +662,52 @@ const styles = StyleSheet.create({
   },
   body: { padding: Spacing.md, gap: Spacing.md, backgroundColor: Colors.bg, flexGrow: 1 },
   pdfFullWrap: { flex: 1, backgroundColor: '#262626' },
-  videoWrap: { width: '100%', aspectRatio: 16 / 9, borderRadius: Radius.md, overflow: 'hidden', backgroundColor: '#000' },
+  videoSection: { width: '100%', borderRadius: Radius.md, overflow: 'hidden', backgroundColor: '#141414', borderWidth: 1, borderColor: Colors.border },
+  videoWrap: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000' },
   video: { width: '100%', height: '100%' },
+  videoControlsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    backgroundColor: Colors.card,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  speedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  speedPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.bg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  speedPillActive: {
+    backgroundColor: Colors.brand,
+    borderColor: Colors.brand,
+  },
+  speedText: {
+    fontSize: 11.5,
+    fontFamily: Fonts.bold,
+    color: Colors.text,
+  },
+  speedTextActive: {
+    color: '#fff',
+  },
+  rotateBtn: {
+    width: 34,
+    height: 28,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   audioCard: {
     backgroundColor: Colors.card,
     borderRadius: Radius.lg,
@@ -707,22 +777,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   openBtnText: { color: '#fff', fontFamily: Fonts.bold, fontSize: 15 },
-  completeBtn: {
-    flexDirection: 'row',
-    height: 50,
-    borderRadius: Radius.md,
-    borderWidth: 1.5,
-    borderColor: Colors.primary,
-    backgroundColor: Colors.card,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-  },
-  completeBtnDone: {
-    borderColor: Colors.success,
-    backgroundColor: Colors.successBg,
-  },
-  completeText: { fontSize: 15, fontFamily: Fonts.bold, color: Colors.primary },
   currentFileBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -755,9 +809,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 4,
-    paddingVertical: 2,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: Radius.md,
   },
   navSideBtnEnd: {
@@ -771,20 +825,9 @@ const styles = StyleSheet.create({
   navArrowDisabled: {
     opacity: 0.35,
   },
-  navTextCol: {
-    flex: 1,
-    minWidth: 0,
-  },
-  navKicker: {
-    fontSize: 9.5,
-    lineHeight: 12,
-    fontFamily: Fonts.semiBold,
-    color: Colors.brand,
-  },
-  navNextTitle: {
-    fontSize: 10.5,
-    lineHeight: 13.5,
+  navBtnLabel: {
+    fontSize: 13,
     fontFamily: Fonts.bold,
-    color: Colors.text,
+    color: Colors.brand,
   },
 });

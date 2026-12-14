@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { formatChapterTitle, formatMaterialTitle } from '@/lib/i18n';
 import { Colors, Fonts, Radius, Spacing } from '@/lib/theme';
 import type { ChapterItem, CourseItem, MaterialItem } from '@/lib/types';
 
@@ -34,20 +35,6 @@ function iconForType(type: MaterialItem['type']): keyof typeof Ionicons.glyphMap
     default:
       return 'document-outline';
   }
-}
-
-function pad2(n: number | null | undefined): string {
-  return String(Math.max(1, n ?? 1)).padStart(2, '0');
-}
-
-function cleanChapterTitle(title: string): string {
-  const stripped = title
-    .replace(
-      /^(?:الفصل\s+(?:الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|\d+)|Chapter\s+\d+)\s*[:\-–]\s*/i,
-      '',
-    )
-    .trim();
-  return stripped || title;
 }
 
 interface CourseOutlineSidebarProps {
@@ -177,11 +164,10 @@ export function CourseOutlineSidebar({
 
           {/* Expandable chapters & materials */}
           <ScrollView contentContainerStyle={styles.scrollBody}>
-            {chapters.map((ch, chIdx) => {
+            {chapters.map((ch) => {
               const chMats = materials.filter((m) => m.chapter_id === ch.id);
               const chDone = chMats.filter((m) => m.completed).length;
               const isExpanded = Boolean(expandedIds[ch.id]);
-              const chNum = ch.chapter_number ?? chIdx + 1;
 
               return (
                 <View key={ch.id} style={styles.chapterSection}>
@@ -189,12 +175,9 @@ export function CourseOutlineSidebar({
                     style={[styles.chapterRow, isExpanded && styles.chapterRowExpanded]}
                     onPress={() => toggleChapter(ch.id)}
                   >
-                    <View style={styles.chapterNumBadge}>
-                      <Text style={styles.chapterNumText}>{pad2(chNum)}</Text>
-                    </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={[styles.chapterTitle, dirStyle]} numberOfLines={2}>
-                        {cleanChapterTitle(ch.title)}
+                        {formatChapterTitle(ch.title)}
                       </Text>
                       <Text style={[styles.chapterMeta, dirStyle]}>
                         {chDone}/{chMats.length}
@@ -209,7 +192,7 @@ export function CourseOutlineSidebar({
 
                   {isExpanded && (
                     <View style={styles.materialsList}>
-                      {chMats.map((m, mIdx) => {
+                      {chMats.map((m) => {
                         const isActive = m.id === activeMaterialId;
                         const isBusy = busyMaterialId === m.id;
                         return (
@@ -252,7 +235,7 @@ export function CourseOutlineSidebar({
                                 ]}
                                 numberOfLines={2}
                               >
-                                {pad2(mIdx + 1)} - {m.title}
+                                {formatMaterialTitle(m.title)}
                               </Text>
                               <Text style={[styles.matType, dirStyle]}>
                                 {m.type.toUpperCase()}
@@ -371,19 +354,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.goldBg,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
-  },
-  chapterNumBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: Colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chapterNumText: {
-    fontSize: 11,
-    fontFamily: Fonts.extraBold,
-    color: Colors.brand,
   },
   chapterTitle: {
     fontSize: 13,
