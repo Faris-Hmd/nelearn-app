@@ -1,10 +1,12 @@
 import * as SQLite from 'expo-sqlite';
 import type {
+  CalendarEventItem,
   ChapterItem,
   CourseItem,
   MaterialItem,
   NotificationItem,
   StudentProfile,
+  TimetableSlotItem,
 } from './types';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -97,6 +99,36 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
           ref_id INTEGER,
           created_at TEXT NOT NULL,
           is_read INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS local_timetable_slots (
+          id INTEGER PRIMARY KEY,
+          department_id INTEGER NOT NULL,
+          semester INTEGER NOT NULL,
+          course_id INTEGER,
+          session_type TEXT NOT NULL,
+          title TEXT NOT NULL,
+          title_ar TEXT,
+          instructor TEXT,
+          instructor_ar TEXT,
+          day_of_week INTEGER NOT NULL,
+          start_time TEXT NOT NULL,
+          end_time TEXT NOT NULL,
+          room TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS local_calendar_events (
+          id INTEGER PRIMARY KEY,
+          academic_year TEXT NOT NULL,
+          department_id INTEGER,
+          event_type TEXT NOT NULL,
+          title TEXT NOT NULL,
+          title_ar TEXT,
+          notes TEXT,
+          notes_ar TEXT,
+          event_date TEXT NOT NULL,
+          end_date TEXT,
+          sort_order INTEGER NOT NULL DEFAULT 0
         );
       `);
       return db;
@@ -454,6 +486,113 @@ export async function searchOfflineMaterials(query: string): Promise<
   return rows.map((r) => ({ ...r, completed: r.completed === 1 }));
 }
 
+let scheduleTablesReady = false;
+
+async function ensureScheduleTables(db: SQLite.SQLiteDatabase): Promise<void> {
+  if (scheduleTablesReady) return;
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS local_timetable_slots (
+      id INTEGER PRIMARY KEY,
+      department_id INTEGER NOT NULL,
+      semester INTEGER NOT NULL,
+      course_id INTEGER,
+      session_type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      title_ar TEXT,
+      instructor TEXT,
+      instructor_ar TEXT,
+      day_of_week INTEGER NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      room TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS local_calendar_events (
+      id INTEGER PRIMARY KEY,
+      academic_year TEXT NOT NULL,
+      department_id INTEGER,
+      event_type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      title_ar TEXT,
+      notes TEXT,
+      notes_ar TEXT,
+      event_date TEXT NOT NULL,
+      end_date TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+  scheduleTablesReady = true;
+}
+
+export async function replaceLocalSchedule(params: {
+  slots: TimetableSlotItem[];
+  events: CalendarEventItem[];
+}): Promise<void> {
+  const db = await getDb();
+  await ensureScheduleTables(db);
+  await db.withTransactionAsync(async () => {
+    await db.execAsync('DELETE FROM local_timetable_slots; DELETE FROM local_calendar_events;');
+    for (const s of params.slots) {
+      await db.runAsync(
+        `INSERT INTO local_timetable_slots
+           (id, department_id, semester, course_id, session_type, title, title_ar, instructor, instructor_ar, day_of_week, start_time, end_time, room)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          s.id,
+          s.department_id,
+          s.semester,
+          s.course_id,
+          s.session_type,
+          s.title,
+          s.title_ar,
+          s.instructor,
+          s.instructor_ar,
+          s.day_of_week,
+          s.start_time,
+          s.end_time,
+          s.room,
+        ],
+      );
+    }
+    for (const e of params.events) {
+      await db.runAsync(
+        `INSERT INTO local_calendar_events
+           (id, academic_year, department_id, event_type, title, title_ar, notes, notes_ar, event_date, end_date, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          e.id,
+          e.academic_year,
+          e.department_id,
+          e.event_type,
+          e.title,
+          e.title_ar,
+          e.notes,
+          e.notes_ar,
+          e.event_date,
+          e.end_date,
+          e.sort_order,
+        ],
+      );
+    }
+  });
+}
+
+export async function getLocalTimetableSlots(): Promise<TimetableSlotItem[]> {
+  const db = await getDb();
+  await ensureScheduleTables(db);
+  return db.getAllAsync<TimetableSlotItem>(
+    'SELECT * FROM local_timetable_slots ORDER BY day_of_week ASC, start_time ASC, id ASC',
+  );
+}
+
+export async function getLocalCalendarEvents(): Promise<CalendarEventItem[]> {
+  const db = await getDb();
+  await ensureScheduleTables(db);
+  return db.getAllAsync<CalendarEventItem>(
+    'SELECT * FROM local_calendar_events ORDER BY event_date ASC, sort_order ASC, id ASC',
+  );
+}
+
 export async function clearAllUserData(): Promise<void> {
   const db = await getDb();
   await db.execAsync(`
@@ -463,5 +602,7 @@ export async function clearAllUserData(): Promise<void> {
     DELETE FROM local_materials;
     DELETE FROM local_progress;
     DELETE FROM local_notifications;
+    DELETE FROM local_timetable_slots;
+    DELETE FROM local_calendar_events;
   `);
 }

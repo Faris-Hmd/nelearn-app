@@ -93,6 +93,20 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="schedule"
+        options={{
+          title: t('tabSchedule'),
+          tabBarIcon: ({ color, size, focused }) => (
+            <TabBarIcon
+              name={focused ? 'calendar' : 'calendar-outline'}
+              focused={focused}
+              size={size}
+              color={typeof color === 'string' ? color : Colors.brand}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="notifications"
         options={{
           title: t('tabNotifications'),

@@ -16,12 +16,45 @@ const ar = {
   missingFields: 'يرجى إدخال الرقم الجامعي وكلمة المرور',
 
   tabCourses: 'المقررات',
+  tabSchedule: 'الجدول',
   tabNotifications: 'التنبيهات',
   tabProfile: 'حسابي',
 
+  scheduleTitle: 'الجدول والتقويم',
+  timetableTab: 'جدول المحاضرات',
+  calendarTab: 'التقويم الأكاديمي',
+  lectureLabel: 'محاضرة',
+  labLabel: 'عملي',
+  todayBadge: 'اليوم',
+  nextLectureLabel: 'المحاضرة القادمة',
+  liveNowLabel: 'جارية الآن',
+  nextBadge: 'القادمة',
+  liveBadge: 'الآن',
+  noTimetable: 'لم يتم نشر جدول المحاضرات بعد',
+  noCalendarEvents: 'لا توجد أحداث في التقويم الأكاديمي حالياً',
+  academicYearLabel: 'العام الأكاديمي',
+  nextMilestone: 'الحدث القادم',
+  passedLabel: 'منتهي',
+  daysRemaining: 'بعد {n} يوم',
+  openCourseHint: 'عرض المقرر',
+  day0: 'الأحد',
+  day1: 'الاثنين',
+  day2: 'الثلاثاء',
+  day3: 'الأربعاء',
+  day4: 'الخميس',
+  day5: 'الجمعة',
+  day6: 'السبت',
+  periodMorning: 'صباحاً',
+  periodNoon: 'ظهراً',
+  periodAfternoon: 'عصراً',
+  periodEvening: 'مساءً',
+
   offlineBanner: 'أنت غير متصل بالإنترنت — تعرض الملفات المحفوظة',
   semester: 'الفصل الدراسي',
+  loadingCourses: 'جاري تحميل مقرراتك...',
   noCourses: 'لا توجد مقررات مسجلة لفصلك الدراسي حالياً',
+  loadingSchedule: 'جاري تحميل الجدول...',
+  loadingNotifications: 'جاري تحميل التنبيهات...',
   chaptersCount: 'فصول',
   downloadedOf: 'محمّل',
   downloadCourse: 'تحميل المقرر كاملاً',
@@ -112,12 +145,45 @@ const en: Record<TranslationKey, string> = {
   missingFields: 'Please enter your Student ID and password',
 
   tabCourses: 'Courses',
+  tabSchedule: 'Schedule',
   tabNotifications: 'Alerts',
   tabProfile: 'Profile',
 
+  scheduleTitle: 'Schedule & Calendar',
+  timetableTab: 'Timetable',
+  calendarTab: 'Calendar',
+  lectureLabel: 'Lecture',
+  labLabel: 'Lab',
+  todayBadge: 'Today',
+  nextLectureLabel: 'Next class',
+  liveNowLabel: 'In progress',
+  nextBadge: 'Next',
+  liveBadge: 'Live',
+  noTimetable: 'No lecture timetable published yet',
+  noCalendarEvents: 'No academic calendar events yet',
+  academicYearLabel: 'Academic Year',
+  nextMilestone: 'Next up',
+  passedLabel: 'Passed',
+  daysRemaining: 'In {n} days',
+  openCourseHint: 'Open course',
+  day0: 'Sunday',
+  day1: 'Monday',
+  day2: 'Tuesday',
+  day3: 'Wednesday',
+  day4: 'Thursday',
+  day5: 'Friday',
+  day6: 'Saturday',
+  periodMorning: 'AM',
+  periodNoon: 'Noon',
+  periodAfternoon: 'PM',
+  periodEvening: 'Eve',
+
   offlineBanner: 'You are offline — showing saved courses',
   semester: 'Semester',
+  loadingCourses: 'Loading your courses...',
   noCourses: 'No courses assigned to your semester yet',
+  loadingSchedule: 'Loading schedule...',
+  loadingNotifications: 'Loading notifications...',
   chaptersCount: 'chapters',
   downloadedOf: 'downloaded',
   downloadCourse: 'Download Full Course',
@@ -202,4 +268,16 @@ export function formatBytes(bytes: number | null | undefined): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+/** Strip leading "المحاضرة " prefix so chapter titles keep just the order number and topic. */
+export function formatChapterTitle(title: string): string {
+  return title.replace(/^المحاضرة\s+/i, '').trim() || title;
+}
+
+/** Move leading "(03-1) " sub-part prefix to the end of the material title. */
+export function formatMaterialTitle(title: string): string {
+  const m = title.match(/^(\(\d+-\d+\))\s+(.+)$/);
+  if (m) return `${m[2].trim()} ${m[1]}`;
+  return title;
 }

@@ -87,3 +87,45 @@ export interface AppRelease {
   notes_ar: string | null;
   force_update: boolean;
 }
+
+export type SessionType = 'lecture' | 'lab';
+
+export interface TimetableSlotItem {
+  id: number;
+  department_id: number;
+  semester: number;
+  course_id: number | null;
+  session_type: SessionType;
+  title: string;
+  title_ar: string | null;
+  instructor: string | null;
+  instructor_ar: string | null;
+  day_of_week: number; // 0 = Sun .. 6 = Sat
+  start_time: string;  // "08:00:00" or "08:00"
+  end_time: string;
+  room: string | null;
+}
+
+export type CalendarEventType =
+  | 'classes_start'
+  | 'classes_end'
+  | 'exams_start'
+  | 'exams_end'
+  | 'results'
+  | 'supplementary'
+  | 'holiday'
+  | 'other';
+
+export interface CalendarEventItem {
+  id: number;
+  academic_year: string;
+  department_id: number | null;
+  event_type: CalendarEventType;
+  title: string;
+  title_ar: string | null;
+  notes: string | null;
+  notes_ar: string | null;
+  event_date: string; // YYYY-MM-DD
+  end_date: string | null;
+  sort_order: number;
+}

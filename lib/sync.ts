@@ -5,10 +5,17 @@ import {
   markProgressClean,
   replaceCatalog,
   replaceLocalNotifications,
+  replaceLocalSchedule,
   saveLocalProfile,
   saveLocalProgress,
 } from './db';
-import type { AppRelease, NotificationItem, StudentProfile } from './types';
+import type {
+  AppRelease,
+  CalendarEventItem,
+  NotificationItem,
+  StudentProfile,
+  TimetableSlotItem,
+} from './types';
 
 export async function syncAllFromServer(): Promise<{
   profile: StudentProfile | null;
@@ -205,6 +212,28 @@ export async function syncAllFromServer(): Promise<{
     is_read: readSet.has(n.id),
   }));
   await replaceLocalNotifications(notifItems);
+
+  // 5b. Pull timetable slots & academic calendar events (RLS scopes to student's dept/semester)
+  const [{ data: slotsData, error: slotsErr }, { data: eventsData, error: eventsErr }] =
+    await Promise.all([
+      supabase
+        .from('timetable_slots')
+        .select('id, department_id, semester, course_id, session_type, title, title_ar, instructor, instructor_ar, day_of_week, start_time, end_time, room')
+        .order('day_of_week', { ascending: true })
+        .order('start_time', { ascending: true }),
+      supabase
+        .from('academic_calendar_events')
+        .select('id, academic_year, department_id, event_type, title, title_ar, notes, notes_ar, event_date, end_date, sort_order')
+        .order('event_date', { ascending: true })
+        .order('sort_order', { ascending: true }),
+    ]);
+
+  if (!slotsErr && !eventsErr && slotsData && eventsData) {
+    await replaceLocalSchedule({
+      slots: slotsData as TimetableSlotItem[],
+      events: eventsData as CalendarEventItem[],
+    });
+  }
 
   // 6. Check latest APK release
   let latestRelease: AppRelease | null = null;
