@@ -16,18 +16,24 @@ const secureStorage = {
     if (Platform.OS === 'web') {
       return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
     }
-    const countStr = await SecureStore.getItemAsync(`${key}__chunks`);
-    if (!countStr) {
-      return SecureStore.getItemAsync(key);
+    try {
+      const countStr = await SecureStore.getItemAsync(`${key}__chunks`);
+      if (!countStr) {
+        return await SecureStore.getItemAsync(key);
+      }
+      const count = Number(countStr);
+      const parts: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const chunk = await SecureStore.getItemAsync(`${key}__${i}`);
+        if (chunk == null) return null;
+        parts.push(chunk);
+      }
+      return parts.join('');
+    } catch {
+      // Corrupted or Keystore-invalidated SecureStore entry after reinstall
+      await this.removeItem(key).catch(() => {});
+      return null;
     }
-    const count = Number(countStr);
-    const parts: string[] = [];
-    for (let i = 0; i < count; i++) {
-      const chunk = await SecureStore.getItemAsync(`${key}__${i}`);
-      if (chunk == null) return null;
-      parts.push(chunk);
-    }
-    return parts.join('');
   },
 
   async setItem(key: string, value: string): Promise<void> {
@@ -35,19 +41,23 @@ const secureStorage = {
       if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
       return;
     }
-    if (value.length <= CHUNK_SIZE) {
-      await SecureStore.deleteItemAsync(`${key}__chunks`);
-      await SecureStore.setItemAsync(key, value);
-      return;
+    try {
+      if (value.length <= CHUNK_SIZE) {
+        await SecureStore.deleteItemAsync(`${key}__chunks`).catch(() => {});
+        await SecureStore.setItemAsync(key, value);
+        return;
+      }
+      const count = Math.ceil(value.length / CHUNK_SIZE);
+      for (let i = 0; i < count; i++) {
+        await SecureStore.setItemAsync(
+          `${key}__${i}`,
+          value.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE),
+        );
+      }
+      await SecureStore.setItemAsync(`${key}__chunks`, String(count));
+    } catch {
+      // Non-fatal
     }
-    const count = Math.ceil(value.length / CHUNK_SIZE);
-    for (let i = 0; i < count; i++) {
-      await SecureStore.setItemAsync(
-        `${key}__${i}`,
-        value.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE),
-      );
-    }
-    await SecureStore.setItemAsync(`${key}__chunks`, String(count));
   },
 
   async removeItem(key: string): Promise<void> {
@@ -55,15 +65,19 @@ const secureStorage = {
       if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
       return;
     }
-    const countStr = await SecureStore.getItemAsync(`${key}__chunks`);
-    if (countStr) {
-      const count = Number(countStr);
-      for (let i = 0; i < count; i++) {
-        await SecureStore.deleteItemAsync(`${key}__${i}`);
+    try {
+      const countStr = await SecureStore.getItemAsync(`${key}__chunks`).catch(() => null);
+      if (countStr) {
+        const count = Number(countStr);
+        for (let i = 0; i < count; i++) {
+          await SecureStore.deleteItemAsync(`${key}__${i}`).catch(() => {});
+        }
+        await SecureStore.deleteItemAsync(`${key}__chunks`).catch(() => {});
       }
-      await SecureStore.deleteItemAsync(`${key}__chunks`);
+      await SecureStore.deleteItemAsync(key).catch(() => {});
+    } catch {
+      // Non-fatal
     }
-    await SecureStore.deleteItemAsync(key);
   },
 };
 
