@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Linking,
   Pressable,
@@ -40,6 +41,7 @@ export default function CoursesScreen() {
   } = useApp();
 
   const [courses, setCourses] = useState<CourseItem[]>([]);
+  const [localLoaded, setLocalLoaded] = useState(false);
   const [search, setSearch] = useState('');
   const [searchResults, setSearchResults] = useState<
     Array<MaterialItem & { course_code: string; course_name_ar: string | null; course_name: string }>
@@ -51,7 +53,10 @@ export default function CoursesScreen() {
   const inputAlign = { textAlign: isRTL ? 'right' : 'left', writingDirection: isRTL ? 'rtl' : 'ltr' } as const;
 
   useEffect(() => {
-    getLocalCourses().then(setCourses).catch(() => {});
+    getLocalCourses()
+      .then(setCourses)
+      .catch(() => {})
+      .finally(() => setLocalLoaded(true));
   }, [catalogVersion]);
 
   useEffect(() => {
@@ -151,16 +156,23 @@ export default function CoursesScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={syncing}
-                onRefresh={syncNow}
+                onRefresh={() => syncNow(true)}
                 progressViewOffset={HEADER_MAX}
                 colors={[Colors.primary]}
               />
             }
             ListEmptyComponent={
-              <View style={styles.emptyBox}>
-                <Ionicons name="library-outline" size={48} color={Colors.textSecondary} />
-                <Text style={styles.emptyText}>{t('noCourses')}</Text>
-              </View>
+              !localLoaded || syncing ? (
+                <View style={styles.emptyBox}>
+                  <ActivityIndicator size="large" color={Colors.brand} />
+                  <Text style={styles.emptyText}>{t('loadingCourses')}</Text>
+                </View>
+              ) : (
+                <View style={styles.emptyBox}>
+                  <Ionicons name="library-outline" size={48} color={Colors.textSecondary} />
+                  <Text style={styles.emptyText}>{t('noCourses')}</Text>
+                </View>
+              )
             }
             renderItem={({ item }) => {
               const title = isRTL ? item.name_ar || item.name : item.name;
@@ -474,10 +486,11 @@ const styles = StyleSheet.create({
   },
   headerStatPill: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 3,
     backgroundColor: 'rgba(255,255,255,0.08)',
     borderRadius: Radius.sm,
     paddingVertical: 5,

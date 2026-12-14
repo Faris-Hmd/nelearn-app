@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as Network from 'expo-network';
 import type { Session } from '@supabase/supabase-js';
@@ -35,13 +35,15 @@ interface AppContextValue {
   t: (key: TranslationKey) => string;
   toggleLang: () => Promise<void>;
   setWifiOnly: (val: boolean) => Promise<void>;
-  syncNow: () => Promise<void>;
+  syncNow: (force?: boolean) => Promise<void>;
   bumpCatalog: () => void;
   enqueueDownload: (materials: MaterialItem[]) => Promise<{ ok: number; failed: string[] }>;
   signOut: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+const SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -55,35 +57,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLang] = useState<Lang>('ar');
   const [wifiOnly, setWifiOnlyState] = useState(true);
   const [activeDownloads, setActiveDownloads] = useState<Record<number, number>>({});
+  const lastSyncAtRef = useRef(0);
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
 
   const bumpCatalog = useCallback(() => {
     setCatalogVersion((v) => v + 1);
     getUnreadNotificationCount().then(setUnreadCount).catch(() => {});
   }, []);
 
-  const syncNow = useCallback(async () => {
-    const net = await Network.getNetworkStateAsync();
-    const online = Boolean(net.isConnected);
-    setIsOnline(online);
-    if (!online) return;
-
-    setSyncing(true);
-    try {
-      const result = await syncAllFromServer();
-      if (result.profile) {
-        setProfile(result.profile);
-        if (!result.profile.is_admin) {
-          registerPushTokenIfPossible(result.profile.student_id);
-        }
+  const syncNow = useCallback(
+    async (force = false) => {
+      if (!force && Date.now() - lastSyncAtRef.current < SYNC_COOLDOWN_MS) {
+        return;
       }
-      if (result.latestRelease) setLatestRelease(result.latestRelease);
-      bumpCatalog();
-    } catch {
-      // Offline or transient network error — keep cached SQLite state intact
-    } finally {
-      setSyncing(false);
-    }
-  }, [bumpCatalog]);
+      if (syncInFlightRef.current) {
+        if (force) setSyncing(true);
+        return syncInFlightRef.current;
+      }
+
+      if (force) setSyncing(true);
+
+      const run = (async () => {
+        try {
+          const net = await Network.getNetworkStateAsync();
+          const online = Boolean(net.isConnected);
+          setIsOnline(online);
+          if (!online) return;
+
+          const result = await syncAllFromServer();
+          lastSyncAtRef.current = Date.now();
+          if (result.profile) {
+            setProfile(result.profile);
+            if (!result.profile.is_admin) {
+              registerPushTokenIfPossible(result.profile.student_id);
+            }
+          }
+          if (result.latestRelease) setLatestRelease(result.latestRelease);
+          bumpCatalog();
+        } catch {
+          // Offline or transient network error — keep cached SQLite state intact
+        } finally {
+          setSyncing(false);
+          syncInFlightRef.current = null;
+        }
+      })();
+
+      syncInFlightRef.current = run;
+      return run;
+    },
+    [bumpCatalog],
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -118,18 +141,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setReady(true);
 
         if (sessionRes?.data?.session && net.isConnected) {
-          syncNow();
+          syncNow(!cachedProfile);
         }
       } catch {
         if (mounted) setReady(true);
       }
     })();
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       if (nextSession) {
-        syncNow();
+        if (event === 'SIGNED_IN') {
+          lastSyncAtRef.current = 0;
+          syncNow(true);
+        } else {
+          syncNow();
+        }
       } else {
+        lastSyncAtRef.current = 0;
         setProfile(null);
       }
     });
@@ -216,6 +245,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     await clearAllUserData();
+    lastSyncAtRef.current = 0;
     setProfile(null);
     setSession(null);
     bumpCatalog();

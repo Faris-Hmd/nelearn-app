@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -21,11 +22,15 @@ export default function NotificationsScreen() {
   const router = useRouter();
   const { profile, syncing, catalogVersion, isRTL, t, syncNow, bumpCatalog } = useApp();
   const [items, setItems] = useState<NotificationItem[]>([]);
+  const [localLoaded, setLocalLoaded] = useState(false);
 
   const dirStyle = { textAlign: 'left', writingDirection: isRTL ? 'rtl' : 'ltr' } as const;
 
   useEffect(() => {
-    getLocalNotifications().then(setItems).catch(() => {});
+    getLocalNotifications()
+      .then(setItems)
+      .catch(() => {})
+      .finally(() => setLocalLoaded(true));
   }, [catalogVersion]);
 
   async function handleTap(n: NotificationItem) {
@@ -59,13 +64,20 @@ export default function NotificationsScreen() {
         keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.list}
         refreshControl={
-          <RefreshControl refreshing={syncing} onRefresh={syncNow} colors={[Colors.primary]} />
+          <RefreshControl refreshing={syncing} onRefresh={() => syncNow(true)} colors={[Colors.primary]} />
         }
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Ionicons name="notifications-off-outline" size={44} color={Colors.textSecondary} />
-            <Text style={styles.emptyText}>{t('noNotifications')}</Text>
-          </View>
+          !localLoaded || syncing ? (
+            <View style={styles.emptyBox}>
+              <ActivityIndicator size="large" color={Colors.brand} />
+              <Text style={styles.emptyText}>{t('loadingNotifications')}</Text>
+            </View>
+          ) : (
+            <View style={styles.emptyBox}>
+              <Ionicons name="notifications-off-outline" size={44} color={Colors.textSecondary} />
+              <Text style={styles.emptyText}>{t('noNotifications')}</Text>
+            </View>
+          )
         }
         renderItem={({ item }) => (
           <Pressable

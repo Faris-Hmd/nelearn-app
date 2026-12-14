@@ -104,6 +104,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontFamily: Fonts.extraBold,
     letterSpacing: 0,
+    includeFontPadding: false,
   },
   measureHidden: {
     position: 'absolute',
@@ -111,17 +112,18 @@ const styles = StyleSheet.create({
     zIndex: -1,
   },
   wordmarkLg: { fontSize: 14.5, lineHeight: 19 },
-  wordmarkSm: { fontSize: 9.5, lineHeight: 13 },
+  wordmarkSm: { fontSize: 9.5, lineHeight: 12 },
   arTag: {
     color: Colors.goldLight,
     fontSize: 14,
-    lineHeight: 18,
+    lineHeight: 22,
     fontFamily: Fonts.bold,
     marginTop: 1,
+    includeFontPadding: false,
   },
   arTagSm: {
     fontSize: 9.5,
-    lineHeight: 12,
+    lineHeight: 16,
     marginTop: 0,
   },
   subtitle: {
