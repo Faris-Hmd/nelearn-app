@@ -300,8 +300,18 @@ export async function syncAllFromServer(): Promise<{
       submissions: subList,
     });
 
-    const savedLang = await getSetting('lang').catch(() => 'ar');
     const subSet = new Set(subList.map((s) => s.homework_id));
+    // Hide reminder alerts for homeworks the student has already submitted
+    if (subSet.size > 0) {
+      const filteredNotifs = notifItems.filter(
+        (n) => !(n.type === 'homework_reminder' && n.ref_id && subSet.has(n.ref_id)),
+      );
+      if (filteredNotifs.length !== notifItems.length) {
+        await replaceLocalNotifications(filteredNotifs);
+      }
+    }
+
+    const savedLang = await getSetting('lang').catch(() => 'ar');
     await syncHomeworkLocalReminders(
       hwList.map((h) => ({ homework: h, submitted: subSet.has(h.id) })),
       savedLang === 'en' ? 'en' : 'ar',
